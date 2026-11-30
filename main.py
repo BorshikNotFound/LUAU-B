@@ -46,6 +46,10 @@ except OSError as e:
     print(f"\033[1;31mFATAL:\033[0m failed to read script\n(OSError; {e})")
     sys.exit(1)
 
+if contents.strip().lower() == "hey patrick i thought of something funnier than 24": # yes this is an easter egg
+    print("25")
+    sys.exit(0)
+
 keywords = ["if", "end", "then", "while", "self", "function", "break", "continue", "return", "else", "elseif", "for", "do", "in", "local", "and", "or", "not"]
 def lexer ():
     result = []
@@ -495,6 +499,10 @@ class Bexpression (nodetype):
         self.left = left
         self.operator = operator
         self.right = right
+class Uexpression (nodetype):
+    def __init__ (self, operator, operand):
+        self.operator = operator
+        self.operand = operand
 class varieable (nodetype):
     def __init__ (self, name):
         self.name = name
@@ -519,10 +527,13 @@ class boolean (nodetype):
         self.value = value
 class nil:
     pass
+class set (nodetype):
+    def __init__ (self, contents):
+        self.contents = contents
 
 def visualiseAST (nodes):
     result = ""
-    treesymbol = ["├", "─", "└"]
+    treesymbol = ["├", "─", "└", "┊"]
     depth = 0
 
     def self (nodes, selfdepth):
@@ -531,67 +542,76 @@ def visualiseAST (nodes):
         for node in nodes:
             if isinstance(node, (nodetype, list)):
                 if isinstance(node, (number, string, boolean)):
-                    result += ("    "*selfdepth) + f"{treesymbol[2]}{treesymbol[1]} value: '{node.value}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} value: '{node.value}'\n"
                 if isinstance(node, Bexpression):
                     nl = node.left
                     if isinstance(node.left, (nodetype, list)): nl = f"{type(node.left).__name__}"
-                    result += ("    "*selfdepth) + f"{treesymbol[0]}{treesymbol[1]} left: '{nl}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} left: '{nl}'\n"
                     self([node.left], selfdepth+1)
-                    result += ("    "*selfdepth) + f"{treesymbol[0]}{treesymbol[1]} operator: '{node.operator}'\n"
-                    self([node.operator], selfdepth+1)
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} operator: '{node.operator}'\n"
                     nr = node.right
                     if isinstance(node.right, (nodetype, list)): nr = f"{type(node.right).__name__}"
-                    result += ("    "*selfdepth) + f"{treesymbol[2]}{treesymbol[1]} right: '{nr}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} right: '{nr}'\n"
                     self([node.right], selfdepth+1)
                 if isinstance(node, assignment):
-                    result += ("    "*selfdepth) + f"{treesymbol[0]}{treesymbol[1]} type: '{node.type}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} type: '{node.type}'\n"
                     nl = node.left
                     if isinstance(node.left, (nodetype, list)): nl = f"{type(node.left).__name__}"
-                    result += ("    "*selfdepth) + f"{treesymbol[0]}{treesymbol[1]} left: '{nl}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} left: '{nl}'\n"
                     self([node.left], selfdepth+1)
                     nr = node.right
                     if isinstance(node.right, (nodetype, list)): nr = f"{type(node.right).__name__}"
-                    result += ("    "*selfdepth) + f"{treesymbol[2]}{treesymbol[1]} right: '{nr}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} right: '{nr}'\n"
                     self([node.right], selfdepth+1)
                 if isinstance(node, list):
                     for n in node:
                         nt = n
                         if isinstance(n, (nodetype, list)): nt = f"{type(nt).__name__}"
                         if node != [] and n == node[-1]:
-                            result += ("    "*selfdepth) + f"{treesymbol[2]}{treesymbol[1]} {nt}\n"
+                            result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} {nt}\n"
                         else:
-                            result += ("    "*selfdepth) + f"{treesymbol[0]}{treesymbol[1]} {nt}\n"
+                            result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} {nt}\n"
                         self([n], selfdepth+1)
                 if isinstance(node, varieable):
-                    result += ("    "*selfdepth) + f"{treesymbol[2]}{treesymbol[1]} name: '{node.name}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} name: '{node.name}'\n"
                 if isinstance(node, functioncall):
                     fun = node.function
                     if isinstance(node.function, (nodetype, list)): fun = f"{type(node.function).__name__}"
-                    result += ("    "*selfdepth) + f"{treesymbol[0]}{treesymbol[1]} function: '{fun}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} function: '{fun}'\n"
                     self([node.function], selfdepth+1)
                     args = node.args
                     if isinstance(node.args, (nodetype, list)): args = f"{type(node.args).__name__}"
-                    result += ("    "*selfdepth) + f"{treesymbol[0]}{treesymbol[1]} args: '{args}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} args: '{args}'\n"
                     self([node.args], selfdepth+1)
+                if isinstance(node, set):
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} contents: ''\n"
+                    self([node.contents], selfdepth+1)
+                if isinstance(node, Uexpression):
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} operator: '{node.operator}'\n"
+                    opr = node.operand
+                    if isinstance(node.operand, (nodetype, list)): opr = f"{type(node.operand).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} operand: '{opr}'\n"
+                    self([node.operand], selfdepth+1)
 
     for node in nodes:
         result += f"{type(node).__name__}\n"
         self([node], 1)
 
     return result
-def parser (tokens, where):
+def parser (tokens):
     result = [] # fun fact: this is called AST (abstract syntax tree)
 
+    where = 0
     def parseexpression (tokens, where):
         while where < len(tokens): #ignorethisloopkthx
             token = tokens[where]
             tokentype, tokenvalue = token[0], token[1]
 
             if tokentype == "string":
-                if len(tokens) > where + 2 and tokens[where+1][0] == "operator" and not tokens[where+1][1] in ["="]:
-                    right, nw = parseexpression(tokens, where+2)
-
-                    return Bexpression(string(tokenvalue), tokens[where+1][1], right), nw
+                if len(tokens) > where+2:
+                    if tokens[where+1][1] in ["..", "+"] and tokens[where+1][0] == "operator":
+                        right, nw = parseexpression(tokens, where+2)
+                        return Bexpression(string(tokenvalue), "..", right), nw
                 return string(tokenvalue), where+1
             if tokentype == "bool":
                 return boolean(tokenvalue), where+1
@@ -604,11 +624,6 @@ def parser (tokens, where):
                     if tokens[where+1] == ["symbol", "."] and tokens[where+2][0] == "number":
                         num = f"{num}.{tokens[where+2][1]}"
                         add = 3
-
-                if len(tokens) > where + 2 and tokens[where+1][0] == "operator" and not tokens[where+1][1] in ["="]:
-                    right, nw = parseexpression(tokens, where+2)
-
-                    return Bexpression(number(num), tokens[where+1][1], right), nw
                 return number(num), where + add
             if tokentype == "identifier":
                 if len(tokens) > where + 1 and tokens[where+1] == ["symbol", "("]:
@@ -686,6 +701,90 @@ def parser (tokens, where):
                     sys.exit(1)
 
                 return node, nw+1
+
+            if token == ["symbol", "{"]:
+                x, index = 1, 1
+                expectingassignment, expectingargument = None, True
+                computedkey, cvalue = False, None
+                pastequalsign = False
+                currentset = []
+                while len(tokens) > where+x:
+                    if tokens[where+x] == ["symbol", ","]:
+                        if expectingargument:
+                            print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','")
+                            sys.exit(1)
+                        expectingargument = True
+                        x += 1
+                        continue
+
+                    if pastequalsign:
+                        context, nw = parseexpression(tokens, where+x)
+                        x = nw - where
+                        if cvalue: currentset.append([cvalue, context])
+                        else: currentset.append([string(expectingassignment), context])
+                        expectingargument = False
+                        cvalue = None
+                        pastequalsign = False
+                        continue
+
+                    if tokens[where+x][0] == "identifier":
+                        if expectingargument == False:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect argument in a list, got {tokens[where+x][1]}")
+                            sys.exit(1)
+                        expectingassignment = tokens[where+x][1]
+                        x += 1
+                        continue
+                    if tokens[where+x] == ["operator", "="]:
+                        if expectingassignment is None and cvalue is None:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect a named field, got '='")
+                            sys.exit(1)
+                        x += 1
+                        pastequalsign = True
+                        continue
+
+                    if tokens[where+x] == ["symbol", "]"]:
+                        x += 1
+                        computedkey = False
+                        continue
+                    if computedkey:
+                        if not cvalue is None:
+                            print("\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated/malformed computed key for a named field")
+                            sys.exit(1)
+                        cvalue, nw = parseexpression(tokens, where+x)
+                        x = nw - where
+                        continue
+                    if tokens[where+x] == ["symbol", "["]:
+                        if not expectingargument:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect an argument, got '['")
+                            sys.exit(1)
+                        computedkey = True
+                        cvalue = None
+                        x += 1
+                        continue
+
+                    if expectingargument:
+                        context, nw = parseexpression(tokens, where+x)
+                        currentset.append([index, context])
+                        x = nw - where
+                        expectingargument = False
+                        index += 1
+                        continue
+
+                    if tokens[where+x] == ["symbol", "}"]:
+                        if expectingargument and len(currentset) != 0:
+                            print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (list), got ','")
+                            sys.exit(1)
+                        break
+
+                return set(currentset), where+x+1
+
+            if tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:
+                if len(tokens) > where+1:
+                    arg, nw = parseexpression(tokens, where+1)
+                    return Uexpression(tokenvalue, arg), nw
+                else:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
+                    sys.exit(1)
 
             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as expression)")
             sys.exit(1)
@@ -848,13 +947,11 @@ def parser (tokens, where):
     if len(result) == 0:
         print("\033[33mWARNING:\033[0m Parser returned nothing (empty list)")
         return
-    if verbose == True: print(f"\n\033[1mPARSER NODES:\033[0m\n\n{visualiseAST(result)}")
     return result, None
 
-
 # RUNTIME STARTS HERE
-
 tokens = lexer()
-nodes = parser(tokens, 0)[0]
+nodes = parser(tokens)[0]
+if verbose == True: print(f"\n\033[1mPARSER NODES:\033[0m\n\n{visualiseAST(nodes)}")
 
-#
+# do the runtime bs here

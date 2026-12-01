@@ -689,7 +689,8 @@ def parser (tokens):
                         else:
                             break
                     treturn = node, where
-                treturn = varieable(tokenvalue), where+1
+                else:
+                    treturn = varieable(tokenvalue), where+1
 
             elif token == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
@@ -773,26 +774,58 @@ def parser (tokens):
 
                     if tokens[where+x] == ["symbol", "}"]:
                         if expectingargument and len(currentset) != 0:
-                            print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (list), got ','")
+                            print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (table), got ','")
                             sys.exit(1)
                         break
 
                 treturn = set(currentset), where+x+1
 
-            elif tokentype in ["keyword", "operator"] and tokenvalue in ["#", "-", "not"]:
-                if len(tokens) > where+1:
-                    arg, nw = parseexpression(tokens, where+1)
-                    treturn = Uexpression(tokenvalue, arg), nw
-                else:
-                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
-                    sys.exit(1)
 
-            if treturn:
+            if treturn != (None, None):
                 node, nw = treturn[0], treturn[1]
+                operatorlevels = [["or"], ["and"], ["==", "~=", "<", ">", "<=", ">="], ["+", "-"], ["*", "/", "//", "%"], ["^"]]
+                operatorlevels.reverse()
 
-                pass
+                x, expectingvalue = nw - where, False
+                toparse = []
+                while where+x < len(tokens):
+                    if tokens[where+x][0] in ["keyword", "operator"] and tokens[where+x][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^"]:
+                        if expectingvalue:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a value, got an operator ({tokens[where+x][1]})")
+                            sys.exit(1)
 
-                return treturn
+                        expectingvalue = True
+                        toparse.append(tokens[where+x][1])
+                        x += 1
+                        continue
+
+                    if not expectingvalue:
+                        break
+
+                    value, nw = parseexpression(tokens, where+x)
+                    x = nw - where
+                    toparse.append(value)
+                    expectingvalue = False
+                if x == 0:
+                    return treturn
+
+                groups, unparsed = [], toparse.copy()
+                for level in operatorlevels:
+                    x = 0
+                    while x < len(toparse):
+                        arg = toparse[x]
+
+                        if isinstance(arg, str) and arg in level:
+                            group = [toparse[x-1], toparse[x], toparse[x+1]]
+                            groups.append(group)
+                            del toparse[x-1:x+2]
+                            x -= 2
+                        else:
+                            x += 1
+
+                print(groups)
+                return treturn # placeholder
+
 
             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as expression)")
             sys.exit(1)

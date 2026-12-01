@@ -607,25 +607,26 @@ def parser (tokens):
             token = tokens[where]
             tokentype, tokenvalue = token[0], token[1]
 
+            treturn = (None, None)
             if tokentype == "string":
                 if len(tokens) > where+2:
                     if tokens[where+1][1] in ["..", "+"] and tokens[where+1][0] == "operator":
                         right, nw = parseexpression(tokens, where+2)
                         return Bexpression(string(tokenvalue), "..", right), nw
-                return string(tokenvalue), where+1
-            if tokentype == "bool":
-                return boolean(tokenvalue), where+1
-            if tokentype == "nil":
-                return nil(), where+1
-            if tokentype == "number":
+                treturn = string(tokenvalue), where+1
+            elif tokentype == "bool":
+                treturn = boolean(tokenvalue), where+1
+            elif tokentype == "nil":
+                treturn = nil(), where+1
+            elif tokentype == "number":
                 num = tokenvalue
                 add = 1
                 if len(tokens) > where + 2:
                     if tokens[where+1] == ["symbol", "."] and tokens[where+2][0] == "number":
                         num = f"{num}.{tokens[where+2][1]}"
                         add = 3
-                return number(num), where + add
-            if tokentype == "identifier":
+                treturn = number(num), where + add
+            elif tokentype == "identifier":
                 if len(tokens) > where + 1 and tokens[where+1] == ["symbol", "("]:
                     args = []
 
@@ -687,10 +688,10 @@ def parser (tokens):
                             where = tmpwhere + x + 1
                         else:
                             break
-                    return node, where
-                return varieable(tokenvalue), where+1
+                    treturn = node, where
+                treturn = varieable(tokenvalue), where+1
 
-            if token == ["symbol", "("]:
+            elif token == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
 
                 if tokens[nw] != ["symbol", ")"]:
@@ -700,9 +701,9 @@ def parser (tokens):
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nEmpty parenthesis")
                     sys.exit(1)
 
-                return node, nw+1
+                treturn = node, nw+1
 
-            if token == ["symbol", "{"]:
+            elif token == ["symbol", "{"]:
                 x, index = 1, 1
                 expectingassignment, expectingargument = None, True
                 computedkey, cvalue = False, None
@@ -776,15 +777,22 @@ def parser (tokens):
                             sys.exit(1)
                         break
 
-                return set(currentset), where+x+1
+                treturn = set(currentset), where+x+1
 
-            if tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:
+            elif tokentype in ["keyword", "operator"] and tokenvalue in ["#", "-", "not"]:
                 if len(tokens) > where+1:
                     arg, nw = parseexpression(tokens, where+1)
-                    return Uexpression(tokenvalue, arg), nw
+                    treturn = Uexpression(tokenvalue, arg), nw
                 else:
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
                     sys.exit(1)
+
+            if treturn:
+                node, nw = treturn[0], treturn[1]
+
+                pass
+
+                return treturn
 
             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as expression)")
             sys.exit(1)

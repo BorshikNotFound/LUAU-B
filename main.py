@@ -601,6 +601,10 @@ def visualiseAST (nodes):
 def parser (tokens):
     result = [] # fun fact: this is called AST (abstract syntax tree)
 
+    if len(tokens) == 0:
+        print("\033[33mWARNING:\033[0m Parser returned (and recieved) nothing/empty list")
+        return
+
     where = 0
     def parseexpression (tokens, where):
         while where < len(tokens): #ignorethisloopkthx
@@ -779,7 +783,22 @@ def parser (tokens):
                         break
 
                 treturn = set(currentset), where+x+1
-
+            elif tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:
+                if token != ["operator", "-"]:
+                    if len(tokens) > where+1:
+                        arg, nw = parseexpression(tokens, where+1)
+                        treturn = Uexpression(tokenvalue, arg), nw
+                    else:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
+                        sys.exit(1)
+                else:
+                    if where == 0 or not token[where-1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "#", "not"]:
+                        if len(tokens) > where+1:
+                            arg, nw = parseexpression(tokens, where+1)
+                            treturn = Uexpression(tokenvalue, arg), nw
+                        else:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
+                            sys.exit(1)
 
             if treturn != (None, None):
                 node, nw = treturn[0], treturn[1]
@@ -789,6 +808,7 @@ def parser (tokens):
                 x, expectingvalue = nw - where, False
                 toparse = []
                 while where+x < len(tokens):
+                    print(tokens[where+x])
                     if tokens[where+x][0] in ["keyword", "operator"] and tokens[where+x][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^"]:
                         if expectingvalue:
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a value, got an operator ({tokens[where+x][1]})")
@@ -809,21 +829,25 @@ def parser (tokens):
                 if x == 0:
                     return treturn
 
-                groups, unparsed = [], toparse.copy()
+                unparsed = toparse.copy()
                 for level in operatorlevels:
                     x = 0
                     while x < len(toparse):
                         arg = toparse[x]
 
                         if isinstance(arg, str) and arg in level:
-                            group = [toparse[x-1], toparse[x], toparse[x+1]]
-                            groups.append(group)
-                            del toparse[x-1:x+2]
-                            x -= 2
+                            group = [toparse[x-1], arg, toparse[x+1]]
+
+                            toparse[x] = group
+
+                            toparse.pop(x+1)
+                            toparse.pop(x-1)
+
+                            x -= 1
                         else:
                             x += 1
 
-                print(groups)
+                print(visualiseAST(toparse))
                 return treturn # placeholder
 
 

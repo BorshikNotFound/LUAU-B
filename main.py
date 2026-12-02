@@ -13,6 +13,7 @@ import string as streeeng
 
 version = "shik/dev-0.1"
 
+print("\n")
 if len(sys.argv) < 2:
     print("No script specified. Use --help for usage.")
     sys.exit(1)
@@ -533,7 +534,7 @@ class set (nodetype):
 
 def visualiseAST (nodes):
     result = ""
-    treesymbol = ["├", "─", "└", "┊"]
+    treesymbol = ["├", "─", "└", "\033[90m┊\033[0m"]
     depth = 0
 
     def self (nodes, selfdepth):
@@ -601,31 +602,36 @@ def visualiseAST (nodes):
 def parser (tokens):
     result = [] # fun fact: this is called AST (abstract syntax tree)
 
+    if len(tokens) == 0:
+        print("\033[33mWARNING:\033[0m Parser returned (and recieved) nothing/empty list")
+        return
+
     where = 0
-    def parseexpression (tokens, where):
+    def parseexpression (tokens, where, primary=False):
         while where < len(tokens): #ignorethisloopkthx
             token = tokens[where]
             tokentype, tokenvalue = token[0], token[1]
 
+            treturn = (None, None)
             if tokentype == "string":
                 if len(tokens) > where+2:
                     if tokens[where+1][1] in ["..", "+"] and tokens[where+1][0] == "operator":
                         right, nw = parseexpression(tokens, where+2)
                         return Bexpression(string(tokenvalue), "..", right), nw
-                return string(tokenvalue), where+1
-            if tokentype == "bool":
-                return boolean(tokenvalue), where+1
-            if tokentype == "nil":
-                return nil(), where+1
-            if tokentype == "number":
+                treturn = string(tokenvalue), where+1
+            elif tokentype == "bool":
+                treturn = boolean(tokenvalue), where+1
+            elif tokentype == "nil":
+                treturn = nil(), where+1
+            elif tokentype == "number":
                 num = tokenvalue
                 add = 1
                 if len(tokens) > where + 2:
                     if tokens[where+1] == ["symbol", "."] and tokens[where+2][0] == "number":
                         num = f"{num}.{tokens[where+2][1]}"
                         add = 3
-                return number(num), where + add
-            if tokentype == "identifier":
+                treturn = number(num), where + add
+            elif tokentype == "identifier":
                 if len(tokens) > where + 1 and tokens[where+1] == ["symbol", "("]:
                     args = []
 
@@ -687,10 +693,11 @@ def parser (tokens):
                             where = tmpwhere + x + 1
                         else:
                             break
-                    return node, where
-                return varieable(tokenvalue), where+1
+                    treturn = node, where
+                else:
+                    treturn = varieable(tokenvalue), where+1
 
-            if token == ["symbol", "("]:
+            elif token == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
 
                 if tokens[nw] != ["symbol", ")"]:
@@ -700,9 +707,9 @@ def parser (tokens):
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nEmpty parenthesis")
                     sys.exit(1)
 
-                return node, nw+1
+                treturn = node, nw+1
 
-            if token == ["symbol", "{"]:
+            elif token == ["symbol", "{"]:
                 x, index = 1, 1
                 expectingassignment, expectingargument = None, True
                 computedkey, cvalue = False, None
@@ -772,19 +779,88 @@ def parser (tokens):
 
                     if tokens[where+x] == ["symbol", "}"]:
                         if expectingargument and len(currentset) != 0:
-                            print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (list), got ','")
+                            print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (table), got ','")
                             sys.exit(1)
                         break
 
-                return set(currentset), where+x+1
-
-            if tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:
-                if len(tokens) > where+1:
-                    arg, nw = parseexpression(tokens, where+1)
-                    return Uexpression(tokenvalue, arg), nw
+                treturn = set(currentset), where+x+1
+            elif tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:
+                if token != ["operator", "-"]:
+                    if len(tokens) > where+1:
+                        arg, nw = parseexpression(tokens, where+1, (token == ["operator", "#"]))
+                        treturn = Uexpression(tokenvalue, arg), nw
+                    else:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
+                        sys.exit(1)
                 else:
-                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
-                    sys.exit(1)
+                    if where == 0 or not tokens[where-1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "#", "not"]:
+                        if len(tokens) > where+1:
+                            arg, nw = parseexpression(tokens, where+1)
+                            treturn = Uexpression(tokenvalue, arg), nw
+                        else:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
+                            sys.exit(1)
+
+            if treturn != (None, None):
+                if primary:
+                    return treturn
+
+                node, nw = treturn[0], treturn[1]
+                operatorlevels = [["or"], ["and"], ["==", "~=", "<", ">", "<=", ">="], ["+", "-"], ["*", "/", "//", "%"], ["^"]]
+                operatorlevels.reverse()
+
+                x, expectingvalue = nw - where, False
+                toparse = [node]
+                while where+x < len(tokens):
+                    if tokens[where+x][0] in ["keyword", "operator"] and tokens[where+x][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^"]:
+                        if expectingvalue:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a value, got an operator ({tokens[where+x][1]})")
+                            sys.exit(1)
+
+                        expectingvalue = True
+                        toparse.append(tokens[where+x][1])
+                        x += 1
+                        continue
+
+                    if not expectingvalue:
+                        break
+
+                    value, nw = parseexpression(tokens, where+x)
+                    x = nw - where
+                    toparse.append(value)
+                    expectingvalue = False
+                if x == 0:
+                    return treturn
+
+                x = len(toparse)-2
+                while x > 0:
+                    arg = toparse[x]
+
+                    if isinstance(arg, str) and arg == "^":
+                        group = [toparse[x-1], arg, toparse[x+1]]
+                        toparse[x-1:x+2] = [group]
+                    x -= 1
+                for level in operatorlevels[1:]:
+                    x = 1
+                    while x < len(toparse) - 1:
+                        arg = toparse[x]
+
+                        if isinstance(arg, str) and arg in level:
+                            group = [toparse[x-1], arg, toparse[x+1]]
+                            toparse[x-1:x+2] = [group]
+                        else:
+                            x += 2
+
+                def forexpressioningrouplist (grouplist):
+                    if isinstance(grouplist, list):
+                        if len(grouplist) == 1:
+                            return forexpressioningrouplist(grouplist[0])
+                        elif len(grouplist) == 3:
+                            return Bexpression(forexpressioningrouplist(grouplist[0]), grouplist[1], forexpressioningrouplist(grouplist[2]))
+                    else:
+                        return grouplist
+                return forexpressioningrouplist(toparse), nw
+
 
             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as expression)")
             sys.exit(1)

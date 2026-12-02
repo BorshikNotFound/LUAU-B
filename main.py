@@ -787,21 +787,13 @@ def parser (tokens):
             elif tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:
                 if token != ["operator", "-"]:
                     if len(tokens) > where+1:
-                        arg, nw = parseexpression(tokens, where+1)
+                        arg, nw = parseexpression(tokens, where+1, (token == ["operator", "#"]))
                         treturn = Uexpression(tokenvalue, arg), nw
                     else:
                         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
                         sys.exit(1)
-                elif token == ["operator", "#"]:
-                    if where == 0 or not token[where-1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "#", "not"]:
-                        if len(tokens) > where+1:
-                            arg, nw = parseexpression(tokens, where+1, primary=True)
-                            treturn = Uexpression(tokenvalue, arg), nw
-                        else:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
-                            sys.exit(1)
                 else:
-                    if where == 0 or not token[where-1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "#", "not"]:
+                    if where == 0 or not tokens[where-1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "#", "not"]:
                         if len(tokens) > where+1:
                             arg, nw = parseexpression(tokens, where+1)
                             treturn = Uexpression(tokenvalue, arg), nw

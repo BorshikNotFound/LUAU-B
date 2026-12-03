@@ -713,7 +713,7 @@ def parser (tokens, where=0, mainparser=False):
             elif token == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
 
-                if tokens[nw] != ["symbol", ")"]:
+                if len(tokens) > nw or tokens[nw] != ["symbol", ")"]:
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis, missing ')'")
                     sys.exit(1)
                 if nw == where + 2:
@@ -729,10 +729,35 @@ def parser (tokens, where=0, mainparser=False):
                 pastequalsign = False
                 currentset = []
                 while len(tokens) > where+x:
-                    if tokens[where+x] == ["symbol", ","]:
-                        if expectingargument:
-                            print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','")
+                    if expectingargument and not pastequalsign and not tokens[where+x] in [["symbol", "["], ["symbol", "]"], ["operator", "="]] and not computedkey:
+
+                        if tokens[where+x][0] == "symbol":
+                            if len(currentset) == 0 and tokens[where+x] == ["symbol", "}"]:
+                                break
+                            elif tokens[where+x] == ["symbol", "}"]:
+                                print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (table), got ','")
+                                sys.exit(1)
+
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument in a list, got {tokens[where+x][1]}")
                             sys.exit(1)
+
+                        if len(tokens) > where+x+1 and tokens[where+x][0] == "identifier" and tokens[where+x+1] == ["operator", "="]:
+                            if expectingargument == False:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect argument in a list, got {tokens[where+x][1]}")
+                                sys.exit(1)
+                            expectingassignment = tokens[where+x][1]
+                            x += 1
+                            continue
+
+                        context, nw = parseexpression(tokens, where+x)
+                        currentset.append([index, context])
+                        x = nw - where
+                        expectingargument = False
+                        expectingassignment = None
+                        index += 1
+                        continue
+
+                    if tokens[where+x] == ["symbol", ","]:
                         expectingargument = True
                         x += 1
                         continue
@@ -740,14 +765,15 @@ def parser (tokens, where=0, mainparser=False):
                     if pastequalsign:
                         context, nw = parseexpression(tokens, where+x)
                         x = nw - where
-                        if cvalue: currentset.append([cvalue, context])
+                        if not cvalue is None: currentset.append([cvalue, context])
                         else: currentset.append([string(expectingassignment), context])
                         expectingargument = False
                         cvalue = None
+                        expectingassignment = None
                         pastequalsign = False
                         continue
 
-                    if tokens[where+x][0] == "identifier":
+                    if tokens[where+x][0] == "identifier" and not computedkey:
                         if expectingargument == False:
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect argument in a list, got {tokens[where+x][1]}")
                             sys.exit(1)
@@ -772,6 +798,9 @@ def parser (tokens, where=0, mainparser=False):
                             sys.exit(1)
                         cvalue, nw = parseexpression(tokens, where+x)
                         x = nw - where
+                        if not len(tokens) > where+x+1 or (tokens[where+x] != ["symbol", "]"] or tokens[where+x+1] != ["operator", "="]):
+                            print("\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated/malformed computed key for a named field")
+                            sys.exit(1)
                         continue
                     if tokens[where+x] == ["symbol", "["]:
                         if not expectingargument:
@@ -782,19 +811,15 @@ def parser (tokens, where=0, mainparser=False):
                         x += 1
                         continue
 
-                    if expectingargument:
-                        context, nw = parseexpression(tokens, where+x)
-                        currentset.append([index, context])
-                        x = nw - where
-                        expectingargument = False
-                        index += 1
-                        continue
-
                     if tokens[where+x] == ["symbol", "}"]:
                         if expectingargument and len(currentset) != 0:
                             print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (table), got ','")
                             sys.exit(1)
                         break
+
+                if not len(tokens) > where+x or not tokens[where+x] == ["symbol", "}"]:
+                    print("\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated set (table)")
+                    sys.exit(1)
 
                 treturn = set(currentset), where+x+1
             elif tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:

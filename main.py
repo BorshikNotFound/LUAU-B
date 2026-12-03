@@ -526,11 +526,16 @@ class memberaccess (nodetype):
 class boolean (nodetype):
     def __init__ (self, value):
         self.value = value
-class nil:
+class nil (nodetype):
     pass
 class set (nodetype):
     def __init__ (self, contents):
         self.contents = contents
+class IFexpression (nodetype):
+    def __init__ (self, condition, iftrue, iffalse=nil()):
+        self.condition = condition
+        self.iftrue = iftrue
+        self.iffalse = iffalse
 
 def visualiseAST (nodes):
     result = ""
@@ -593,20 +598,28 @@ def visualiseAST (nodes):
                     if isinstance(node.operand, (nodetype, list)): opr = f"{type(node.operand).__name__}"
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} operand: '{opr}'\n"
                     self([node.operand], selfdepth+1)
+                if isinstance(node, IFstatement):
+                    cd = node.condition
+                    if isinstance(node.condition, (nodetype, list)): cd = f"{type(node.condition).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} condition: '{cd}'\n"
+                    self([node.condition], selfdepth+1)
+                    bd = node.body
+                    if isinstance(node.body, (nodetype, list)): bd = f"{type(node.body).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} body: '{bd}'\n"
+                    self([node.body], selfdepth+1)
 
     for node in nodes:
         result += f"{type(node).__name__}\n"
         self([node], 1)
 
     return result
-def parser (tokens):
+def parser (tokens, where=0, mainparser=False):
     result = [] # fun fact: this is called AST (abstract syntax tree)
 
     if len(tokens) == 0:
         print("\033[33mWARNING:\033[0m Parser returned (and recieved) nothing/empty list")
         return
 
-    where = 0
     def parseexpression (tokens, where, primary=False):
         while where < len(tokens): #ignorethisloopkthx
             token = tokens[where]
@@ -929,8 +942,11 @@ def parser (tokens):
                 if not expectingargument:
                     break
 
-            result.append(assignment("local", left, right))
             where = nnewwhere
+            if mainparser:
+                result.append(assignment("local", left, right))
+            else:
+                return assignment("local", left, right), where
             continue
         else:
             if tokentype == "identifier":
@@ -1014,20 +1030,45 @@ def parser (tokens):
                         if not expectingargument:
                             break
 
-                    result.append(assignment("global", left, right))
+                    if mainparser:
+                        result.append(assignment("global", left, right))
+                    else:
+                        where = newwhere+x
+                        return assignment("global", left, right), where
                     where = nnewwhere
                     continue
+
+        if token == ["keyword", "if"]:
+            condition, nw = parseexpression(tokens, where+1)
+
+            if tokens[nw] != ["keyword", "then"]:
+                print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the condition for the if statement")
+                sys.exit(1)
+
+            body, nw = parser(tokens, nw+1)
+
+            if tokens[nw] != ["keyword", "end"]:
+                print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement")
+                sys.exit(1)
+
+            where = nw+1
+            if mainparser:
+                result.append(IFstatement(condition, body))
+            else:
+                return IFstatement(condition, body), where
+            continue
+
         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as statement)")
         sys.exit(1)
 
     if len(result) == 0:
         print("\033[33mWARNING:\033[0m Parser returned nothing (empty list)")
         return
-    return result, None
+    return result, where
 
 # RUNTIME STARTS HERE
 tokens = lexer()
-nodes = parser(tokens)[0]
+nodes = parser(tokens, 0, True)[0]
 if verbose == True: print(f"\n\033[1mPARSER NODES:\033[0m\n\n{visualiseAST(nodes)}")
 
 # do the runtime bs here

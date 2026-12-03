@@ -607,6 +607,19 @@ def visualiseAST (nodes):
                     if isinstance(node.body, (nodetype, list)): bd = f"{type(node.body).__name__}"
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} body: '{bd}'\n"
                     self([node.body], selfdepth+1)
+                if isinstance(node, IFexpression):
+                    cd = node.condition
+                    if isinstance(node.condition, (nodetype, list)): cd = f"{type(node.condition).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} condition: '{cd}'\n"
+                    self([node.condition], selfdepth+1)
+                    it = node.iftrue
+                    if isinstance(node.iftrue, (nodetype, list)): it = f"{type(node.iftrue).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} iftrue: '{it}'\n"
+                    self([node.iftrue], selfdepth+1)
+                    ifs = node.iffalse
+                    if isinstance(node.iffalse, (nodetype, list)): ifs = f"{type(node.iffalse).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} iffalse: '{ifs}'\n"
+                    self([node.iffalse], selfdepth+1)
 
     for node in nodes:
         result += f"{type(node).__name__}\n"
@@ -822,6 +835,20 @@ def parser (tokens, where=0, mainparser=False):
                     sys.exit(1)
 
                 treturn = set(currentset), where+x+1
+            elif token == ["keyword", "if"]:
+                condition, nw = parseexpression(tokens, where+1)
+
+                if not len(tokens) > nw or tokens[nw] != ["keyword", "then"]:
+                    print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the if expression")
+                    sys.exit(1)
+
+                iftrue, nw = parseexpression(tokens, nw+1)
+
+                if len(tokens) > nw+1 and tokens[nw] == ["keyword", "else"]:
+                    iffalse, nw = parseexpression(tokens, nw+1)
+
+                    return IFexpression(condition, iftrue, iffalse), nw
+                return IFexpression(condition, iftrue), nw
             elif tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:
                 if token != ["operator", "-"]:
                     if len(tokens) > where+1:

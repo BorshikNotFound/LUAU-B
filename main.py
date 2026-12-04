@@ -96,7 +96,7 @@ def lexer ():
                     x += 1
                     continue
             else:
-                print(f"\033[1;31mFATAL:\033[0m Unterminated multiline comment")
+                print(f"\033[1;31mFATAL:\033[0m Unterminated multiline comment\n\033[90m{script}\033[0m")
                 sys.exit(1)
 
         if not (instring or escaped):
@@ -110,12 +110,12 @@ def lexer ():
             incomment = True
             commenttype = "--"
             x += 1
-            if result and result[-1] == ["operator", "-"]: result.pop(-1)
+            if result and (result[-1][0] == "operator" and result[-1][1] == "-"): result.pop(-1)
             continue
 
         if not (instring and stringtype == "[[") and char == "\n":
             if instring:
-                print(f"\033[1;31mFATAL:\033[0m Unterminated string\n\033[1mLine {getline(x)}\033[0m")
+                print(f"\033[1;31mFATAL:\033[0m Unterminated string\n\033[1m{script}, line {getline(x)}\033[0m")
                 sys.exit(1)
             lastescaped = escaped
             last, escaped = char, False
@@ -129,7 +129,7 @@ def lexer ():
 
         if instring:
             if char == stringtype and stringtype != "[[" and not escaped:
-                result.append(["string", rstring])
+                result.append(["string", rstring, getline(x)])
                 rstring, stringtype, last = "", "", char
                 lastescaped = escaped
                 escaped = False
@@ -138,8 +138,8 @@ def lexer ():
                 continue
             if char == "]" and last == char and stringtype == "[[":
                 rstring = rstring[:-1]
-                if result and result[-1] == ["symbol", "["]: result.pop(-1)
-                result.append(["string", rstring])
+                if result and (result[-1][0] == "symbol" and result[-1][1] == "["): result.pop(-1)
+                result.append(["string", rstring, getline(x)])
                 rstring, stringtype, last = "", "", char
                 lastescaped = escaped
                 escaped = False
@@ -188,7 +188,7 @@ def lexer ():
         if char == "/" and not escaped:
             if x + 1 < len(contents):
                 if contents[x+1] == "/":
-                    result.append(["operator", "//"])
+                    result.append(["operator", "//", getline(x)])
                     x += 2
                     lastescaped = False
                     last = "/"
@@ -197,21 +197,21 @@ def lexer ():
             if char == check and not escaped:
                 if x + 1 < len(contents):
                     if contents[x+1] == "=":
-                        result.append(["operator", f"{check}="])
+                        result.append(["operator", f"{check}=", getline(x)])
                         last = "="
                         x += 2
                         tcontinue = True
                         lastescaped = False
                         continue
                     else:
-                        result.append(["operator", check])
+                        result.append(["operator", check, getline(x)])
                         x += 1
                         tcontinue = True
                         last = check
                         lastescaped = False
                         continue
                 else:
-                    result.append(["operator", check])
+                    result.append(["operator", check, getline(x)])
                     x += 1
                     tcontinue = True
                     last = check
@@ -221,7 +221,7 @@ def lexer ():
         if char == "~" and not escaped:
             if x + 1 < len(contents):
                 if contents[x+1] == "=":
-                    result.append(["operator", "~="])
+                    result.append(["operator", "~=", getline(x)])
                     last = "="
                     x += 2
                     lastescaped = False
@@ -229,26 +229,26 @@ def lexer ():
         if char == "." and not escaped:
             if x + 2 < len(contents):
                 if contents[x+2] == contents[x+1] and contents[x+1] == ".":
-                    result.append(["operator", "..."])
+                    result.append(["operator", "...", getline(x)])
                     last = "."
                     x += 3
                     lastescaped = False
                     continue
                 elif contents[x+2] == "=" and contents[x+1] == ".":
-                    result.append(["operator", "..="])
+                    result.append(["operator", "..=", getline(x)])
                     last = "="
                     x += 3
                     lastescaped = False
                     continue
                 else:
                     if contents[x+1] == ".":
-                        result.append(["operator", ".."])
+                        result.append(["operator", "..", getline(x)])
                         last = "."
                         x += 2
                         lastescaped = False
                         continue
                     else:
-                        result.append(["symbol", "."])
+                        result.append(["symbol", ".", getline(x)])
                         last = "."
                         x += 1
                         lastescaped = False
@@ -256,19 +256,19 @@ def lexer ():
             else:
                 if x + 1 < len(contents):
                     if contents[x+1] == ".":
-                        result.append(["operator", ".."])
+                        result.append(["operator", "..", getline(x)])
                         last = "."
                         x += 2
                         lastescaped = False
                         continue
                     else:
-                        result.append(["symbol", "."])
+                        result.append(["symbol", ".", getline(x)])
                         last = "."
                         x += 1
                         lastescaped = False
                         continue
                 else:
-                    result.append(["symbol", "."])
+                    result.append(["symbol", ".", getline(x)])
                     last = "."
                     x += 1
                     lastescaped = False
@@ -276,7 +276,7 @@ def lexer ():
         tcontinue = False
         for check in ["^", "%", "#", "!"]:
             if char == check and not escaped:
-                result.append(["operator", check])
+                result.append(["operator", check, getline(x)])
                 last = check
                 x += 1
                 tcontinue = True
@@ -286,7 +286,7 @@ def lexer ():
         tcontinue = False
         for check in ["(", ")", "{", "}", "[", "]", ",", ":", ";"]:
             if char == check and not escaped:
-                result.append(["symbol", check])
+                result.append(["symbol", check, getline(x)])
                 last = check
                 x += 1
                 tcontinue = True
@@ -295,7 +295,7 @@ def lexer ():
         if tcontinue == True: continue
 
         if not escaped:
-            tokens = {"true": ["bool", "true"], "True": ["bool", "true"], "false": ["bool", "false"], "False": ["bool", "false"], "nil": ["nil", "nil"]}
+            tokens = {"true": ["bool", "true", getline(x)], "True": ["bool", "true", getline(x)], "false": ["bool", "false", getline(x)], "False": ["bool", "false", getline(x)], "nil": ["nil", "nil", getline(x)]}
 
             tcontinue = False
             for valuetype, token in tokens.items():
@@ -314,7 +314,6 @@ def lexer ():
                         x += length
                         lastescaped = False
                         last = valuetype[-1]
-
                     return matches
 
                 if len(contents) > x + length and x != 0:
@@ -351,13 +350,13 @@ def lexer ():
                 if "-" in candidate:
                     args = candidate.split("-")
 
-                    result.append(["number", args[0]])
+                    result.append(["number", args[0], getline(x)])
                     x += len(args[0])
                     last = args[0][-1]
                     lastescaped = False
                     continue
                 else:
-                    result.append(["number", candidate])
+                    result.append(["number", candidate, getline(x)])
                     x += len(candidate)
                     last = candidate[-1]
                     lastescaped = False
@@ -367,15 +366,15 @@ def lexer ():
                     candidate = candidate.lower()
                     args = candidate.split("e")
                     if len(args) != 2 or args[1] == "":
-                        print(f"\033[1;31mFATAL:\033[0m Invalid scientific notation format\nExample of the correct format: 12e4\n\033[1mLine {getline(x)}\033[0m")
+                        print(f"\033[1;31mFATAL:\033[0m Invalid scientific notation format\nExample of the correct format: 12e4\n\033[90m{script}, line {getline(x)}\033[0m")
                         sys.exit(1)
                     try:
                         num = str(float(args[0]) * (10 ** int(args[1])))
                     except:
-                        print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} to scientific notation.\n\033[1mLine {getline(x)}\033[0m")
+                        print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} to scientific notation.\n\033[90m{script}, line {getline(x)}\033[0m")
                         sys.exit(1)
 
-                    result.append(["number", num])
+                    result.append(["number", num, getline(x)])
                     x += len(candidate)
                     last = args[1][-1]
                     lastescaped = False
@@ -388,10 +387,10 @@ def lexer ():
                         try:
                             num = str(int(candidate, 16))
                         except ValueError:
-                            print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 16 (Hexadecimals)\n\033[1mLine {getline(x)}\033[0m")
+                            print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 16 (Hexadecimals)\n\033[90m{script}, line {getline(x)}\033[0m")
                             sys.exit(1)
 
-                        result.append(["number", num])
+                        result.append(["number", num, getline(x)])
                         x += len(candidate)
                         last = candidate[-1]
                         lastescaped = False
@@ -402,20 +401,20 @@ def lexer ():
                         try:
                             num = str(int(candidate, 2))
                         except ValueError:
-                            print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 2 (Binary)\n\033[1mLine {getline(x)}\033[0m")
+                            print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 2 (Binary)\n\033[90m{script}, line {getline(x)}\033[0m")
                             sys.exit(1)
 
-                        result.append(["number", num])
+                        result.append(["number", num, getline(x)])
                         x += len(candidate)
                         last = candidate[-1]
                         lastescaped = False
                         continue
                 else:
                     if "b" in candidate:
-                        print(f"\033[1;31mFATAL:\033[0m Invalid binary format\nExample of the correct format: 0b11010\n\033[1mLine {getline(x)}\033[0m")
+                        print(f"\033[1;31mFATAL:\033[0m Invalid binary format\nExample of the correct format: 0b11010\n\033[90m{script}, line {getline(x)}\033[0m")
                         sys.exit(1)
                     if "x" in candidate:
-                        print(f"\033[1;31mFATAL:\033[0m Invalid base 16 format\nExample of the correct format: 0xA911\n\033[1mLine {getline(x)}\033[0m")
+                        print(f"\033[1;31mFATAL:\033[0m Invalid base 16 format\nExample of the correct format: 0xA911\n\033[90m{script}, line {getline(x)}\033[0m")
                         sys.exit(1)
 
         if char in list(streeeng.ascii_letters) + ["_"] and not escaped:
@@ -434,19 +433,19 @@ def lexer ():
                     if contents[x-1] == ".": isidentifier = True
 
                 if isidentifier:
-                    result.append(["identifier", identifier])
+                    result.append(["identifier", identifier, getline(x)])
                     lastescaped = False
                     last = identifier[-1]
                     x += len(identifier)
                     continue
                 else:
-                    result.append(["keyword", identifier])
+                    result.append(["keyword", identifier, getline(x)])
                     lastescaped = False
                     last = identifier[-1]
                     x += len(identifier)
                     continue
             else:
-                result.append(["identifier", identifier])
+                result.append(["identifier", identifier, getline(x)])
                 lastescaped = False
                 last = identifier[-1]
                 x += len(identifier)
@@ -454,7 +453,7 @@ def lexer ():
 
 
         if not char in streeeng.ascii_letters + "01234567890_~*=-+/^#%.(){}[]\n\t:;\"',! ":
-            print(f"WARNING: Unknown character {char!r}\n\033[1mLine {getline(x)}\033[0m")
+            print(f"WARNING: Unknown character {char!r}\n\033[90m{script}, line {getline(x)}\033[0m")
 
         last, lastescaped = char, escaped
         escaped = False
@@ -511,7 +510,7 @@ class functioncall (nodetype):
     def __init__ (self, name, args):
         self.function = name
         self.args = args
-class functiondef (nodetype):
+class function (nodetype):
     def __init__ (self, name, args, body):
         self.name = name
         self.args = args
@@ -630,20 +629,20 @@ def parser (tokens, where=0, mainparser=False):
     result = [] # fun fact: this is called AST (abstract syntax tree)
 
     if len(tokens) == 0:
-        print("\033[33mWARNING:\033[0m Parser returned (and recieved) nothing/empty list")
+        print(f"\033[33mWARNING:\033[0m Parser returned (and recieved) nothing/empty list\n\033[90m{script}\033[0m")
         return
 
     def parseexpression (tokens, where, primary=False):
         while where < len(tokens): #ignorethisloopkthx
             token = tokens[where]
-            tokentype, tokenvalue = token[0], token[1]
+            tokentype, tokenvalue, tokenline = token[0], token[1], token[2]
 
             treturn = (None, None)
             if tokentype == "string":
                 if len(tokens) > where+2:
                     if tokens[where+1][1] in ["..", "+"] and tokens[where+1][0] == "operator":
                         right, nw = parseexpression(tokens, where+2)
-                        return Bexpression(string(tokenvalue), "..", right), nw
+                        return Bexpression(string(tokenvalue), "+", right), nw
                 treturn = string(tokenvalue), where+1
             elif tokentype == "bool":
                 treturn = boolean(tokenvalue), where+1
@@ -658,75 +657,46 @@ def parser (tokens, where=0, mainparser=False):
                         add = 3
                 treturn = number(num), where + add
             elif tokentype == "identifier":
-                if len(tokens) > where + 1 and tokens[where+1] == ["symbol", "("]:
-                    args = []
+                if len(tokens) > where + 1 and tokens[where+1][:2] == ["symbol", "("]:
+                    node = varieable(tokenvalue)
+                    x = where + 1
+                    while x < len(tokens) and tokens[x][:2] == ["symbol", "("]:
+                        x += 1
+                        args = []
+                        expectingargument = True
+                        while x < len(tokens):
+                            if tokens[x][:2] == ["symbol", ")"]:
+                                if expectingargument and len(args) != 0:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[x][2]}\033[0m")
+                                    sys.exit(1)
 
-                    tmpwhere, x = where + 2, 0
-                    expectingargument = True
-                    while tmpwhere + x < len(tokens):
-                        if tokens[tmpwhere+x] == ["symbol", ","]:
-                            if expectingargument and len(args) != 0:
-                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n{tokenvalue}(...,) <-- HERE")
-                                sys.exit(1)
-                            expectingargument = True
-                            x += 1
-                            continue
+                                x += 1
+                                break
 
-                        if tokens[tmpwhere+x] == ["symbol", ")"]:
-                            if expectingargument and len(args) != 0:
-                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n{tokenvalue}(...,) <-- HERE")
-                                sys.exit(1)
-                            break
+                            if tokens[x][:2] == ["symbol", ","]:
+                                if expectingargument and len(args) != 0:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[x][2]}\033[0m")
+                                    sys.exit(1)
 
-                        argument, nw = parseexpression(tokens, tmpwhere+x)
-                        x = nw - tmpwhere
-                        args.append(argument)
-                        expectingargument = False
+                                expectingargument = True
+                                x += 1
+                                continue
 
-                    node = functioncall(varieable(tokenvalue), args)
-                    where = tmpwhere + x + 1
-
-                    y = 0
-                    while len(tokens) > where + y:
-                        if tokens[where+y] == ["symbol", "("]:
-                            args = []
-                            tmpwhere = where + 2
-                            expectingargument = True
-                            x = 0
-                            while tmpwhere + x < len(tokens):
-                                if tokens[tmpwhere+x] == ["symbol", ","]:
-                                    if expectingargument and len(args) != 0:
-                                        print(f"\033[1;31mFATAL:\033[0m Syntax Error")
-                                        sys.exit(1)
-                                    expectingargument = True
-                                    x += 1
-                                    y += 1
-                                    continue
-
-                                if tokens[tmpwhere+x] == ["symbol", ")"]:
-                                    if expectingargument and len(args) != 0:
-                                        print(f"\033[1;31mFATAL:\033[0m Syntax Error")
-                                        sys.exit(1)
-                                    break
-
-                                argument, nw = parseexpression(tokens, tmpwhere+x)
-                                x = nw - tmpwhere
-                                args.append(argument)
-                                y += x
-                                expectingargument = False
-
-                            node = functioncall(node, args)
-                            where = tmpwhere + x + 1
+                            argument, x = parseexpression(tokens, x)
+                            args.append(argument)
+                            expectingargument = False
                         else:
-                            break
-                    treturn = node, where
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n\033[90m{script}, line {tokenline}\033")
+                            sys.exit(1)
+                        node = functioncall(node, args)
+                    treturn = node, x
                 else:
                     treturn = varieable(tokenvalue), where+1
 
             elif token == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
 
-                if len(tokens) > nw or tokens[nw] != ["symbol", ")"]:
+                if not nw < len(tokens) or tokens[nw][:2] != ["symbol", ")"]:
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis, missing ')'")
                     sys.exit(1)
                 if nw == where + 2:
@@ -742,21 +712,21 @@ def parser (tokens, where=0, mainparser=False):
                 pastequalsign = False
                 currentset = []
                 while len(tokens) > where+x:
-                    if expectingargument and not pastequalsign and not tokens[where+x] in [["symbol", "["], ["symbol", "]"], ["operator", "="]] and not computedkey:
+                    if expectingargument and not pastequalsign and not tokens[where+x][:2] in [["symbol", "["], ["symbol", "]"], ["operator", "="]] and not computedkey:
 
                         if tokens[where+x][0] == "symbol":
-                            if len(currentset) == 0 and tokens[where+x] == ["symbol", "}"]:
+                            if len(currentset) == 0 and tokens[where+x][:2] == ["symbol", "}"]:
                                 break
-                            elif tokens[where+x] == ["symbol", "}"]:
-                                print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (table), got ','")
+                            elif tokens[where+x][:2] == ["symbol", "}"]:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}}' to close a set (table), got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                                 sys.exit(1)
 
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument in a list, got {tokens[where+x][1]}")
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument in a list, got {tokens[where+x][1]}\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
 
-                        if len(tokens) > where+x+1 and tokens[where+x][0] == "identifier" and tokens[where+x+1] == ["operator", "="]:
+                        if len(tokens) > where+x+1 and tokens[where+x][0] == "identifier" and tokens[where+x+1][:2] == ["operator", "="]:
                             if expectingargument == False:
-                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect argument in a list, got {tokens[where+x][1]}")
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect argument in a list, got {tokens[where+x][1]}\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                                 sys.exit(1)
                             expectingassignment = tokens[where+x][1]
                             x += 1
@@ -788,58 +758,58 @@ def parser (tokens, where=0, mainparser=False):
 
                     if tokens[where+x][0] == "identifier" and not computedkey:
                         if expectingargument == False:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect argument in a list, got {tokens[where+x][1]}")
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect argument in a list, got {tokens[where+x][1]}\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
                         expectingassignment = tokens[where+x][1]
                         x += 1
                         continue
-                    if tokens[where+x] == ["operator", "="]:
+                    if tokens[where+x][:2] == ["operator", "="]:
                         if expectingassignment is None and cvalue is None:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect a named field, got '='")
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect a named field, got '='\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
                         x += 1
                         pastequalsign = True
                         continue
 
-                    if tokens[where+x] == ["symbol", "]"]:
+                    if tokens[where+x][:2] == ["symbol", "]"]:
                         x += 1
                         computedkey = False
                         continue
                     if computedkey:
                         if not cvalue is None:
-                            print("\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated/malformed computed key for a named field")
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated/malformed computed key for a named field\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
                         cvalue, nw = parseexpression(tokens, where+x)
                         x = nw - where
-                        if not len(tokens) > where+x+1 or (tokens[where+x] != ["symbol", "]"] or tokens[where+x+1] != ["operator", "="]):
-                            print("\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated/malformed computed key for a named field")
+                        if not len(tokens) > where+x+1 or (tokens[where+x][:2] != ["symbol", "]"] or tokens[where+x+1][:2] != ["operator", "="]):
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated/malformed computed key for a named field\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
                         continue
-                    if tokens[where+x] == ["symbol", "["]:
+                    if tokens[where+x][:2] == ["symbol", "["]:
                         if not expectingargument:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect an argument, got '['")
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect an argument, got '['\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
                         computedkey = True
                         cvalue = None
                         x += 1
                         continue
 
-                    if tokens[where+x] == ["symbol", "}"]:
+                    if tokens[where+x][:2] == ["symbol", "}"]:
                         if expectingargument and len(currentset) != 0:
-                            print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (table), got ','")
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}}' to close a set (table), got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
                         break
 
-                if not len(tokens) > where+x or not tokens[where+x] == ["symbol", "}"]:
-                    print("\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated set (table)")
+                if not len(tokens) > where+x or not tokens[where+x][:2] == ["symbol", "}"]:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated set (table)\n\033[90m{script}\033[0m")
                     sys.exit(1)
 
                 treturn = set(currentset), where+x+1
-            elif token == ["keyword", "if"]:
+            elif token[:2] == ["keyword", "if"]:
                 condition, nw = parseexpression(tokens, where+1)
 
-                if not len(tokens) > nw or tokens[nw] != ["keyword", "then"]:
-                    print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the if expression")
+                if not len(tokens) > nw or tokens[nw][:2] != ["keyword", "then"]:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the if expression\n\033[90m{script}, line {tokens[nw][2]}\033[0m")
                     sys.exit(1)
 
                 iftrue, nw = parseexpression(tokens, nw+1)
@@ -852,18 +822,18 @@ def parser (tokens, where=0, mainparser=False):
             elif tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:
                 if token != ["operator", "-"]:
                     if len(tokens) > where+1:
-                        arg, nw = parseexpression(tokens, where+1, (token == ["operator", "#"]))
+                        arg, nw = parseexpression(tokens, where+1, (token[:2] == ["operator", "#"]))
                         treturn = Uexpression(tokenvalue, arg), nw
                     else:
-                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand\n\033[90m{script}, line {tokens[where][2]}\033[0m")
                         sys.exit(1)
                 else:
-                    if where == 0 or not tokens[where-1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "#", "not"]:
+                    if where == 0 or not tokens[where-1][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "#", "not"]:
                         if len(tokens) > where+1:
                             arg, nw = parseexpression(tokens, where+1)
                             treturn = Uexpression(tokenvalue, arg), nw
                         else:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand\n\033[90m{script}, line {tokens[where][2]}\033[0m")
                             sys.exit(1)
 
             if treturn != (None, None):
@@ -879,7 +849,7 @@ def parser (tokens, where=0, mainparser=False):
                 while where+x < len(tokens):
                     if tokens[where+x][0] in ["keyword", "operator"] and tokens[where+x][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^"]:
                         if expectingvalue:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a value, got an operator ({tokens[where+x][1]})")
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a value, got an operator ({tokens[where+x][1]})\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
 
                         expectingvalue = True
@@ -927,29 +897,29 @@ def parser (tokens, where=0, mainparser=False):
                 return forexpressioningrouplist(toparse), nw
 
 
-            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as expression)")
+            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as expression)\n\033[90m{script}, line {tokens[where][2]}\033[0m")
             sys.exit(1)
 
     while where < len(tokens): #ignorethislooptookthx
         token = tokens[where]
-        tokentype, tokenvalue = token[0], token[1]
+        tokentype, tokenvalue, tokenline = token[0], token[1], token[2]
 
-        if token == ["keyword", "local"]:
+        if token[:2] == ["keyword", "local"]:
             x = 1
             left = []
             expectingargument = True
             newwhere = 0
             while where+x < len(tokens):
-                if expectingargument and tokens[where+x] == ["operator", "="]:
-                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)")
+                if expectingargument and tokens[where+x][:2] == ["operator", "="]:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                     sys.exit(1)
 
-                if tokens[where+x] == ["operator", "="]:
+                if tokens[where+x][:2] == ["operator", "="]:
                     break
 
-                if tokens[where+x] == ["symbol", ","]:
+                if tokens[where+x][:2] == ["symbol", ","]:
                     if expectingargument:
-                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)")
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                         sys.exit(1)
                     x += 1
                     expectingargument = True
@@ -971,13 +941,13 @@ def parser (tokens, where=0, mainparser=False):
             x = 1
             nnewwhere = newwhere
             while newwhere+x < len(tokens):
-                if tokens[newwhere+x] == ["operator", "="] and expectingargument:
-                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)")
+                if tokens[newwhere+x][:2] == ["operator", "="] and expectingargument:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)\n\033[90m{script}, line {tokens[newwhere+x][2]}\033[0m")
                     sys.exit(1)
 
-                if tokens[newwhere+x] == ["symbol", ","]:
+                if tokens[newwhere+x][:2] == ["symbol", ","]:
                     if expectingargument:
-                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)")
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)\n\033[90m{script}, line {tokens[newwhere+x][2]}\033[0m")
                         sys.exit(1)
                     x += 1
                     expectingargument = True
@@ -1002,15 +972,53 @@ def parser (tokens, where=0, mainparser=False):
             continue
         else:
             if tokentype == "identifier":
+                if len(tokens) > where + 1 and tokens[where+1][:2] == ["symbol", "("]:
+                    node = varieable(tokenvalue)
+                    x = where + 1
+                    while x < len(tokens) and tokens[x][:2] == ["symbol", "("]:
+                        x += 1
+                        args = []
+                        expectingargument = True
+                        while x < len(tokens):
+                            if tokens[x][:2] == ["symbol", ")"]:
+                                if expectingargument and len(args) != 0:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[x][2]}\033[0m")
+                                    sys.exit(1)
+                                x += 1
+                                break
+
+                            if tokens[x][:2] == ["symbol", ","]:
+                                if expectingargument and len(args) != 0:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[x][2]}\033[0m")
+                                    sys.exit(1)
+                                expectingargument = True
+                                x += 1
+                                continue
+
+                            argument, x = parseexpression(tokens, x)
+                            args.append(argument)
+                            expectingargument = False
+                        else:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n\033[90m{script}\033[0m")
+                            sys.exit(1)
+
+                        node = functioncall(node, args)
+
+                    where = x
+                    if mainparser:
+                        result.append(node)
+                    else:
+                        return node, where
+
                 isassignment = False
 
                 x = 0
                 expectingargument = True
                 while where+x < len(tokens):
-                    if tokens[where+x] == ["operator", "="]:
+                    if tokens[where+x][:2] == ["operator", "="]:
                         isassignment = True
                         break
-                    if tokens[where+x] == ["symbol", ","]:
+                    if tokens[where+x][:2] == ["symbol", ","]:
                         if expectingargument:
                             break
                         expectingargument = True
@@ -1029,15 +1037,15 @@ def parser (tokens, where=0, mainparser=False):
                     left = []
                     newwhere = 0
                     while len(tokens) > where+x:
-                        if tokens[where+x] == ["operator", "="]:
+                        if tokens[where+x][:2] == ["operator", "="]:
                             if expectingargument:
-                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)")
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                                 sys.exit(1)
                             break
 
-                        if tokens[where+x] == ["symbol", ","]:
+                        if tokens[where+x][:2] == ["symbol", ","]:
                             if expectingargument:
-                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)")
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                                 sys.exit(1)
                             x += 1
                             expectingargument = True
@@ -1059,13 +1067,13 @@ def parser (tokens, where=0, mainparser=False):
                     x = 1
                     nnewwhere = newwhere
                     while newwhere+x < len(tokens):
-                        if tokens[newwhere+x] == ["operator", "="] and expectingargument:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)")
+                        if tokens[newwhere+x][:2] == ["operator", "="] and expectingargument:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)\n\033[90m{script}, line {tokens[newwhere+x][2]}\033[0m")
                             sys.exit(1)
 
-                        if tokens[newwhere+x] == ["symbol", ","]:
+                        if tokens[newwhere+x][:2] == ["symbol", ","]:
                             if expectingargument:
-                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)")
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)\n\033[90m{script}, line {tokens[newwhere+x][2]}\033[0m")
                                 sys.exit(1)
                             x += 1
                             expectingargument = True
@@ -1090,17 +1098,17 @@ def parser (tokens, where=0, mainparser=False):
                     where = nnewwhere
                     continue
 
-        if token == ["keyword", "if"]:
+        if token[:2] == ["keyword", "if"]:
             condition, nw = parseexpression(tokens, where+1)
 
-            if tokens[nw] != ["keyword", "then"]:
-                print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the condition for the if statement")
+            if tokens[nw][:2] != ["keyword", "then"]:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the condition for the if statement\n\033[90m{script}, line {tokenline}\033[0m")
                 sys.exit(1)
 
             body, nw = parser(tokens, nw+1)
 
-            if tokens[nw] != ["keyword", "end"]:
-                print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement")
+            if tokens[nw][:2] != ["keyword", "end"]:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement\n\033[90m{script}, line {tokenline}\033[0m")
                 sys.exit(1)
 
             where = nw+1
@@ -1110,15 +1118,19 @@ def parser (tokens, where=0, mainparser=False):
                 return IFstatement(condition, body), where
             continue
 
-        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as statement)")
+        if token[:2] == ["keyword", "return"]:
+            pass
+
+        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as statement)\n\033[90m{script}, line {tokenline}\033[0m")
         sys.exit(1)
 
     if len(result) == 0:
-        print("\033[33mWARNING:\033[0m Parser returned nothing (empty list)")
+        print(f"\033[33mWARNING:\033[0m Parser returned nothing (empty list)\n\033[90m{script}\033[0m")
         return
     return result, where
 
 # RUNTIME STARTS HERE
+
 tokens = lexer()
 nodes = parser(tokens, 0, True)[0]
 if verbose == True: print(f"\n\033[1mPARSER NODES:\033[0m\n\n{visualiseAST(nodes)}")

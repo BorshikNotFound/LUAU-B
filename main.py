@@ -110,7 +110,7 @@ def lexer ():
             incomment = True
             commenttype = "--"
             x += 1
-            if result and result[-1] == ["operator", "-"]: result.pop(-1)
+            if result and (result[-1][0] == "operator" and result[-1][1] == "-"): result.pop(-1)
             continue
 
         if not (instring and stringtype == "[[") and char == "\n":
@@ -138,8 +138,8 @@ def lexer ():
                 continue
             if char == "]" and last == char and stringtype == "[[":
                 rstring = rstring[:-1]
-                if result and result[-1] == ["symbol", "["]: result.pop(-1)
-                result.append(["string", rstring])
+                if result and (result[-1][0] == "symbol" and result[-1][1] == "["): result.pop(-1)
+                result.append(["string", rstring, getline(x)])
                 rstring, stringtype, last = "", "", char
                 lastescaped = escaped
                 escaped = False
@@ -188,7 +188,7 @@ def lexer ():
         if char == "/" and not escaped:
             if x + 1 < len(contents):
                 if contents[x+1] == "/":
-                    result.append(["operator", "//"])
+                    result.append(["operator", "//", getline(x)])
                     x += 2
                     lastescaped = False
                     last = "/"
@@ -197,21 +197,21 @@ def lexer ():
             if char == check and not escaped:
                 if x + 1 < len(contents):
                     if contents[x+1] == "=":
-                        result.append(["operator", f"{check}="])
+                        result.append(["operator", f"{check}=", getline(x)])
                         last = "="
                         x += 2
                         tcontinue = True
                         lastescaped = False
                         continue
                     else:
-                        result.append(["operator", check])
+                        result.append(["operator", check, getline(x)])
                         x += 1
                         tcontinue = True
                         last = check
                         lastescaped = False
                         continue
                 else:
-                    result.append(["operator", check])
+                    result.append(["operator", check, getline(x)])
                     x += 1
                     tcontinue = True
                     last = check
@@ -221,7 +221,7 @@ def lexer ():
         if char == "~" and not escaped:
             if x + 1 < len(contents):
                 if contents[x+1] == "=":
-                    result.append(["operator", "~="])
+                    result.append(["operator", "~=", getline(x)])
                     last = "="
                     x += 2
                     lastescaped = False
@@ -229,26 +229,26 @@ def lexer ():
         if char == "." and not escaped:
             if x + 2 < len(contents):
                 if contents[x+2] == contents[x+1] and contents[x+1] == ".":
-                    result.append(["operator", "..."])
+                    result.append(["operator", "...", getline(x)])
                     last = "."
                     x += 3
                     lastescaped = False
                     continue
                 elif contents[x+2] == "=" and contents[x+1] == ".":
-                    result.append(["operator", "..="])
+                    result.append(["operator", "..=", getline(x)])
                     last = "="
                     x += 3
                     lastescaped = False
                     continue
                 else:
                     if contents[x+1] == ".":
-                        result.append(["operator", ".."])
+                        result.append(["operator", "..", getline(x)])
                         last = "."
                         x += 2
                         lastescaped = False
                         continue
                     else:
-                        result.append(["symbol", "."])
+                        result.append(["symbol", ".", getline(x)])
                         last = "."
                         x += 1
                         lastescaped = False
@@ -256,19 +256,19 @@ def lexer ():
             else:
                 if x + 1 < len(contents):
                     if contents[x+1] == ".":
-                        result.append(["operator", ".."])
+                        result.append(["operator", "..", getline(x)])
                         last = "."
                         x += 2
                         lastescaped = False
                         continue
                     else:
-                        result.append(["symbol", "."])
+                        result.append(["symbol", ".", getline(x)])
                         last = "."
                         x += 1
                         lastescaped = False
                         continue
                 else:
-                    result.append(["symbol", "."])
+                    result.append(["symbol", ".", getline(x)])
                     last = "."
                     x += 1
                     lastescaped = False
@@ -276,7 +276,7 @@ def lexer ():
         tcontinue = False
         for check in ["^", "%", "#", "!"]:
             if char == check and not escaped:
-                result.append(["operator", check])
+                result.append(["operator", check, getline(x)])
                 last = check
                 x += 1
                 tcontinue = True
@@ -286,7 +286,7 @@ def lexer ():
         tcontinue = False
         for check in ["(", ")", "{", "}", "[", "]", ",", ":", ";"]:
             if char == check and not escaped:
-                result.append(["symbol", check])
+                result.append(["symbol", check, getline(x)])
                 last = check
                 x += 1
                 tcontinue = True
@@ -314,7 +314,6 @@ def lexer ():
                         x += length
                         lastescaped = False
                         last = valuetype[-1]
-
                     return matches
 
                 if len(contents) > x + length and x != 0:
@@ -351,13 +350,13 @@ def lexer ():
                 if "-" in candidate:
                     args = candidate.split("-")
 
-                    result.append(["number", args[0]])
+                    result.append(["number", args[0], getline(x)])
                     x += len(args[0])
                     last = args[0][-1]
                     lastescaped = False
                     continue
                 else:
-                    result.append(["number", candidate])
+                    result.append(["number", candidate, getline(x)])
                     x += len(candidate)
                     last = candidate[-1]
                     lastescaped = False
@@ -375,7 +374,7 @@ def lexer ():
                         print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} to scientific notation.\n\033[1mLine {getline(x)}\033[0m")
                         sys.exit(1)
 
-                    result.append(["number", num])
+                    result.append(["number", num, getline(x)])
                     x += len(candidate)
                     last = args[1][-1]
                     lastescaped = False
@@ -391,7 +390,7 @@ def lexer ():
                             print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 16 (Hexadecimals)\n\033[1mLine {getline(x)}\033[0m")
                             sys.exit(1)
 
-                        result.append(["number", num])
+                        result.append(["number", num, getline(x)])
                         x += len(candidate)
                         last = candidate[-1]
                         lastescaped = False
@@ -405,7 +404,7 @@ def lexer ():
                             print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 2 (Binary)\n\033[1mLine {getline(x)}\033[0m")
                             sys.exit(1)
 
-                        result.append(["number", num])
+                        result.append(["number", num, getline(x)])
                         x += len(candidate)
                         last = candidate[-1]
                         lastescaped = False
@@ -434,19 +433,19 @@ def lexer ():
                     if contents[x-1] == ".": isidentifier = True
 
                 if isidentifier:
-                    result.append(["identifier", identifier])
+                    result.append(["identifier", identifier, getline(x)])
                     lastescaped = False
                     last = identifier[-1]
                     x += len(identifier)
                     continue
                 else:
-                    result.append(["keyword", identifier])
+                    result.append(["keyword", identifier, getline(x)])
                     lastescaped = False
                     last = identifier[-1]
                     x += len(identifier)
                     continue
             else:
-                result.append(["identifier", identifier])
+                result.append(["identifier", identifier, getline(x)])
                 lastescaped = False
                 last = identifier[-1]
                 x += len(identifier)
@@ -511,7 +510,7 @@ class functioncall (nodetype):
     def __init__ (self, name, args):
         self.function = name
         self.args = args
-class functiondef (nodetype):
+class function (nodetype):
     def __init__ (self, name, args, body):
         self.name = name
         self.args = args
@@ -643,7 +642,7 @@ def parser (tokens, where=0, mainparser=False):
                 if len(tokens) > where+2:
                     if tokens[where+1][1] in ["..", "+"] and tokens[where+1][0] == "operator":
                         right, nw = parseexpression(tokens, where+2)
-                        return Bexpression(string(tokenvalue), "..", right), nw
+                        return Bexpression(string(tokenvalue), "+", right), nw
                 treturn = string(tokenvalue), where+1
             elif tokentype == "bool":
                 treturn = boolean(tokenvalue), where+1
@@ -659,67 +658,38 @@ def parser (tokens, where=0, mainparser=False):
                 treturn = number(num), where + add
             elif tokentype == "identifier":
                 if len(tokens) > where + 1 and tokens[where+1] == ["symbol", "("]:
-                    args = []
+                    node = varieable(tokenvalue)
+                    x = where + 1
+                    while x < len(tokens) and tokens[x] == ["symbol", "("]:
+                        x += 1
+                        args = []
+                        expectingargument = True
+                        while x < len(tokens):
+                            if tokens[x] == ["symbol", ")"]:
+                                if expectingargument and len(args) != 0:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n{tokenvalue}(...,) <-- HERE")
+                                    sys.exit(1)
 
-                    tmpwhere, x = where + 2, 0
-                    expectingargument = True
-                    while tmpwhere + x < len(tokens):
-                        if tokens[tmpwhere+x] == ["symbol", ","]:
-                            if expectingargument and len(args) != 0:
-                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n{tokenvalue}(...,) <-- HERE")
-                                sys.exit(1)
-                            expectingargument = True
-                            x += 1
-                            continue
+                                x += 1
+                                break
 
-                        if tokens[tmpwhere+x] == ["symbol", ")"]:
-                            if expectingargument and len(args) != 0:
-                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n{tokenvalue}(...,) <-- HERE")
-                                sys.exit(1)
-                            break
+                            if tokens[x] == ["symbol", ","]:
+                                if expectingargument and len(args) != 0:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n{tokenvalue}(...,) <-- HERE")
+                                    sys.exit(1)
 
-                        argument, nw = parseexpression(tokens, tmpwhere+x)
-                        x = nw - tmpwhere
-                        args.append(argument)
-                        expectingargument = False
+                                expectingargument = True
+                                x += 1
+                                continue
 
-                    node = functioncall(varieable(tokenvalue), args)
-                    where = tmpwhere + x + 1
-
-                    y = 0
-                    while len(tokens) > where + y:
-                        if tokens[where+y] == ["symbol", "("]:
-                            args = []
-                            tmpwhere = where + 2
-                            expectingargument = True
-                            x = 0
-                            while tmpwhere + x < len(tokens):
-                                if tokens[tmpwhere+x] == ["symbol", ","]:
-                                    if expectingargument and len(args) != 0:
-                                        print(f"\033[1;31mFATAL:\033[0m Syntax Error")
-                                        sys.exit(1)
-                                    expectingargument = True
-                                    x += 1
-                                    y += 1
-                                    continue
-
-                                if tokens[tmpwhere+x] == ["symbol", ")"]:
-                                    if expectingargument and len(args) != 0:
-                                        print(f"\033[1;31mFATAL:\033[0m Syntax Error")
-                                        sys.exit(1)
-                                    break
-
-                                argument, nw = parseexpression(tokens, tmpwhere+x)
-                                x = nw - tmpwhere
-                                args.append(argument)
-                                y += x
-                                expectingargument = False
-
-                            node = functioncall(node, args)
-                            where = tmpwhere + x + 1
+                            argument, x = parseexpression(tokens, x)
+                            args.append(argument)
+                            expectingargument = False
                         else:
-                            break
-                    treturn = node, where
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n{tokenvalue}(... <-- HERE")
+                            sys.exit(1)
+                        node = functioncall(node, args)
+                    treturn = node, x
                 else:
                     treturn = varieable(tokenvalue), where+1
 
@@ -1002,6 +972,44 @@ def parser (tokens, where=0, mainparser=False):
             continue
         else:
             if tokentype == "identifier":
+                if len(tokens) > where + 1 and tokens[where+1] == ["symbol", "("]:
+                    node = varieable(tokenvalue)
+                    x = where + 1
+                    while x < len(tokens) and tokens[x] == ["symbol", "("]:
+                        x += 1
+                        args = []
+                        expectingargument = True
+                        while x < len(tokens):
+                            if tokens[x] == ["symbol", ")"]:
+                                if expectingargument and len(args) != 0:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n{tokenvalue}(...,) <-- HERE")
+                                    sys.exit(1)
+                                x += 1
+                                break
+
+                            if tokens[x] == ["symbol", ","]:
+                                if expectingargument and len(args) != 0:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n{tokenvalue}(...,) <-- HERE")
+                                    sys.exit(1)
+                                expectingargument = True
+                                x += 1
+                                continue
+
+                            argument, x = parseexpression(tokens, x)
+                            args.append(argument)
+                            expectingargument = False
+                        else:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n{tokenvalue}(... <-- HERE")
+                            sys.exit(1)
+
+                        node = functioncall(node, args)
+
+                    where = x
+                    if mainparser:
+                        result.append(node)
+                    else:
+                        return node, where
+
                 isassignment = False
 
                 x = 0
@@ -1110,6 +1118,9 @@ def parser (tokens, where=0, mainparser=False):
                 return IFstatement(condition, body), where
             continue
 
+        if token == ["keyword", "return"]:
+            pass
+
         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as statement)")
         sys.exit(1)
 
@@ -1119,6 +1130,7 @@ def parser (tokens, where=0, mainparser=False):
     return result, where
 
 # RUNTIME STARTS HERE
+
 tokens = lexer()
 nodes = parser(tokens, 0, True)[0]
 if verbose == True: print(f"\n\033[1mPARSER NODES:\033[0m\n\n{visualiseAST(nodes)}")

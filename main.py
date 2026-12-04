@@ -129,7 +129,7 @@ def lexer ():
 
         if instring:
             if char == stringtype and stringtype != "[[" and not escaped:
-                result.append(["string", rstring])
+                result.append(["string", rstring, getline(x)])
                 rstring, stringtype, last = "", "", char
                 lastescaped = escaped
                 escaped = False
@@ -295,7 +295,7 @@ def lexer ():
         if tcontinue == True: continue
 
         if not escaped:
-            tokens = {"true": ["bool", "true"], "True": ["bool", "true"], "false": ["bool", "false"], "False": ["bool", "false"], "nil": ["nil", "nil"]}
+            tokens = {"true": ["bool", "true", getline(where)], "True": ["bool", "true", getline(where)], "false": ["bool", "false", getline(where)], "False": ["bool", "false", getline(where)], "nil": ["nil", "nil", getline(where)]}
 
             tcontinue = False
             for valuetype, token in tokens.items():
@@ -657,7 +657,7 @@ def parser (tokens, where=0, mainparser=False):
                         add = 3
                 treturn = number(num), where + add
             elif tokentype == "identifier":
-                if len(tokens) > where + 1 and tokens[where+1] == ["symbol", "("]:
+                if len(tokens) > where + 1 and tokens[where+1][:2] == ["symbol", "("]:
                     node = varieable(tokenvalue)
                     x = where + 1
                     while x < len(tokens) and tokens[x] == ["symbol", "("]:
@@ -696,7 +696,7 @@ def parser (tokens, where=0, mainparser=False):
             elif token == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
 
-                if len(tokens) > nw or tokens[nw] != ["symbol", ")"]:
+                if len(tokens) > nw or tokens[nw][:2] != ["symbol", ")"]:
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis, missing ')'")
                     sys.exit(1)
                 if nw == where + 2:
@@ -781,7 +781,7 @@ def parser (tokens, where=0, mainparser=False):
                             sys.exit(1)
                         cvalue, nw = parseexpression(tokens, where+x)
                         x = nw - where
-                        if not len(tokens) > where+x+1 or (tokens[where+x] != ["symbol", "]"] or tokens[where+x+1] != ["operator", "="]):
+                        if not len(tokens) > where+x+1 or (tokens[where+x][:2] != ["symbol", "]"] or tokens[where+x+1][:2] != ["operator", "="]):
                             print("\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated/malformed computed key for a named field")
                             sys.exit(1)
                         continue
@@ -808,7 +808,7 @@ def parser (tokens, where=0, mainparser=False):
             elif token[:2] == ["keyword", "if"]:
                 condition, nw = parseexpression(tokens, where+1)
 
-                if not len(tokens) > nw or tokens[nw] != ["keyword", "then"]:
+                if not len(tokens) > nw or tokens[nw][:2] != ["keyword", "then"]:
                     print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the if expression")
                     sys.exit(1)
 
@@ -828,7 +828,7 @@ def parser (tokens, where=0, mainparser=False):
                         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
                         sys.exit(1)
                 else:
-                    if where == 0 or not tokens[where-1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "#", "not"]:
+                    if where == 0 or not tokens[where-1][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "#", "not"]:
                         if len(tokens) > where+1:
                             arg, nw = parseexpression(tokens, where+1)
                             treturn = Uexpression(tokenvalue, arg), nw

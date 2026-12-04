@@ -712,19 +712,19 @@ def parser (tokens, where=0, mainparser=False):
                 pastequalsign = False
                 currentset = []
                 while len(tokens) > where+x:
-                    if expectingargument and not pastequalsign and not tokens[where+x] in [["symbol", "["], ["symbol", "]"], ["operator", "="]] and not computedkey:
+                    if expectingargument and not pastequalsign and not tokens[where+x][:2] in [["symbol", "["], ["symbol", "]"], ["operator", "="]] and not computedkey:
 
                         if tokens[where+x][0] == "symbol":
-                            if len(currentset) == 0 and tokens[where+x] == ["symbol", "}"]:
+                            if len(currentset) == 0 and tokens[where+x][:2] == ["symbol", "}"]:
                                 break
-                            elif tokens[where+x] == ["symbol", "}"]:
+                            elif tokens[where+x][:2] == ["symbol", "}"]:
                                 print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (table), got ','")
                                 sys.exit(1)
 
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument in a list, got {tokens[where+x][1]}")
                             sys.exit(1)
 
-                        if len(tokens) > where+x+1 and tokens[where+x][0] == "identifier" and tokens[where+x+1] == ["operator", "="]:
+                        if len(tokens) > where+x+1 and tokens[where+x][0] == "identifier" and tokens[where+x+1][:2] == ["operator", "="]:
                             if expectingargument == False:
                                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect argument in a list, got {tokens[where+x][1]}")
                                 sys.exit(1)
@@ -763,7 +763,7 @@ def parser (tokens, where=0, mainparser=False):
                         expectingassignment = tokens[where+x][1]
                         x += 1
                         continue
-                    if tokens[where+x] == ["operator", "="]:
+                    if tokens[where+x][:2] == ["operator", "="]:
                         if expectingassignment is None and cvalue is None:
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect a named field, got '='")
                             sys.exit(1)
@@ -771,7 +771,7 @@ def parser (tokens, where=0, mainparser=False):
                         pastequalsign = True
                         continue
 
-                    if tokens[where+x] == ["symbol", "]"]:
+                    if tokens[where+x][:2] == ["symbol", "]"]:
                         x += 1
                         computedkey = False
                         continue
@@ -785,7 +785,7 @@ def parser (tokens, where=0, mainparser=False):
                             print("\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated/malformed computed key for a named field")
                             sys.exit(1)
                         continue
-                    if tokens[where+x] == ["symbol", "["]:
+                    if tokens[where+x][:2] == ["symbol", "["]:
                         if not expectingargument:
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect an argument, got '['")
                             sys.exit(1)
@@ -794,18 +794,18 @@ def parser (tokens, where=0, mainparser=False):
                         x += 1
                         continue
 
-                    if tokens[where+x] == ["symbol", "}"]:
+                    if tokens[where+x][:2] == ["symbol", "}"]:
                         if expectingargument and len(currentset) != 0:
                             print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected '}' to close a set (table), got ','")
                             sys.exit(1)
                         break
 
-                if not len(tokens) > where+x or not tokens[where+x] == ["symbol", "}"]:
+                if not len(tokens) > where+x or not tokens[where+x][:2] == ["symbol", "}"]:
                     print("\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated set (table)")
                     sys.exit(1)
 
                 treturn = set(currentset), where+x+1
-            elif token == ["keyword", "if"]:
+            elif token[:2] == ["keyword", "if"]:
                 condition, nw = parseexpression(tokens, where+1)
 
                 if not len(tokens) > nw or tokens[nw] != ["keyword", "then"]:
@@ -822,7 +822,7 @@ def parser (tokens, where=0, mainparser=False):
             elif tokentype in ["operator", "keyword"] and tokenvalue in ["#", "-", "not"]:
                 if token != ["operator", "-"]:
                     if len(tokens) > where+1:
-                        arg, nw = parseexpression(tokens, where+1, (token == ["operator", "#"]))
+                        arg, nw = parseexpression(tokens, where+1, (token[:2] == ["operator", "#"]))
                         treturn = Uexpression(tokenvalue, arg), nw
                     else:
                         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand")
@@ -904,20 +904,20 @@ def parser (tokens, where=0, mainparser=False):
         token = tokens[where]
         tokentype, tokenvalue = token[0], token[1]
 
-        if token == ["keyword", "local"]:
+        if token[:2] == ["keyword", "local"]:
             x = 1
             left = []
             expectingargument = True
             newwhere = 0
             while where+x < len(tokens):
-                if expectingargument and tokens[where+x] == ["operator", "="]:
+                if expectingargument and tokens[where+x][:2] == ["operator", "="]:
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)")
                     sys.exit(1)
 
-                if tokens[where+x] == ["operator", "="]:
+                if tokens[where+x][:2] == ["operator", "="]:
                     break
 
-                if tokens[where+x] == ["symbol", ","]:
+                if tokens[where+x][:2] == ["symbol", ","]:
                     if expectingargument:
                         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)")
                         sys.exit(1)
@@ -941,11 +941,11 @@ def parser (tokens, where=0, mainparser=False):
             x = 1
             nnewwhere = newwhere
             while newwhere+x < len(tokens):
-                if tokens[newwhere+x] == ["operator", "="] and expectingargument:
+                if tokens[newwhere+x][:2] == ["operator", "="] and expectingargument:
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)")
                     sys.exit(1)
 
-                if tokens[newwhere+x] == ["symbol", ","]:
+                if tokens[newwhere+x][:2] == ["symbol", ","]:
                     if expectingargument:
                         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)")
                         sys.exit(1)
@@ -972,22 +972,22 @@ def parser (tokens, where=0, mainparser=False):
             continue
         else:
             if tokentype == "identifier":
-                if len(tokens) > where + 1 and tokens[where+1] == ["symbol", "("]:
+                if len(tokens) > where + 1 and tokens[where+1][:2] == ["symbol", "("]:
                     node = varieable(tokenvalue)
                     x = where + 1
-                    while x < len(tokens) and tokens[x] == ["symbol", "("]:
+                    while x < len(tokens) and tokens[x][:2] == ["symbol", "("]:
                         x += 1
                         args = []
                         expectingargument = True
                         while x < len(tokens):
-                            if tokens[x] == ["symbol", ")"]:
+                            if tokens[x][:2] == ["symbol", ")"]:
                                 if expectingargument and len(args) != 0:
                                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n{tokenvalue}(...,) <-- HERE")
                                     sys.exit(1)
                                 x += 1
                                 break
 
-                            if tokens[x] == ["symbol", ","]:
+                            if tokens[x][:2] == ["symbol", ","]:
                                 if expectingargument and len(args) != 0:
                                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n{tokenvalue}(...,) <-- HERE")
                                     sys.exit(1)
@@ -1015,10 +1015,10 @@ def parser (tokens, where=0, mainparser=False):
                 x = 0
                 expectingargument = True
                 while where+x < len(tokens):
-                    if tokens[where+x] == ["operator", "="]:
+                    if tokens[where+x][:2] == ["operator", "="]:
                         isassignment = True
                         break
-                    if tokens[where+x] == ["symbol", ","]:
+                    if tokens[where+x][:2] == ["symbol", ","]:
                         if expectingargument:
                             break
                         expectingargument = True
@@ -1037,13 +1037,13 @@ def parser (tokens, where=0, mainparser=False):
                     left = []
                     newwhere = 0
                     while len(tokens) > where+x:
-                        if tokens[where+x] == ["operator", "="]:
+                        if tokens[where+x][:2] == ["operator", "="]:
                             if expectingargument:
                                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)")
                                 sys.exit(1)
                             break
 
-                        if tokens[where+x] == ["symbol", ","]:
+                        if tokens[where+x][:2] == ["symbol", ","]:
                             if expectingargument:
                                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the left side)")
                                 sys.exit(1)
@@ -1067,11 +1067,11 @@ def parser (tokens, where=0, mainparser=False):
                     x = 1
                     nnewwhere = newwhere
                     while newwhere+x < len(tokens):
-                        if tokens[newwhere+x] == ["operator", "="] and expectingargument:
+                        if tokens[newwhere+x][:2] == ["operator", "="] and expectingargument:
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)")
                             sys.exit(1)
 
-                        if tokens[newwhere+x] == ["symbol", ","]:
+                        if tokens[newwhere+x][:2] == ["symbol", ","]:
                             if expectingargument:
                                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument while assigning a value (on the right side)")
                                 sys.exit(1)
@@ -1098,16 +1098,16 @@ def parser (tokens, where=0, mainparser=False):
                     where = nnewwhere
                     continue
 
-        if token == ["keyword", "if"]:
+        if token[:2] == ["keyword", "if"]:
             condition, nw = parseexpression(tokens, where+1)
 
-            if tokens[nw] != ["keyword", "then"]:
+            if tokens[nw][:2] != ["keyword", "then"]:
                 print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the condition for the if statement")
                 sys.exit(1)
 
             body, nw = parser(tokens, nw+1)
 
-            if tokens[nw] != ["keyword", "end"]:
+            if tokens[nw][:2] != ["keyword", "end"]:
                 print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement")
                 sys.exit(1)
 
@@ -1118,7 +1118,7 @@ def parser (tokens, where=0, mainparser=False):
                 return IFstatement(condition, body), where
             continue
 
-        if token == ["keyword", "return"]:
+        if token[:2] == ["keyword", "return"]:
             pass
 
         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as statement)")

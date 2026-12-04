@@ -535,6 +535,8 @@ class IFexpression (nodetype):
         self.condition = condition
         self.iftrue = iftrue
         self.iffalse = iffalse
+class VARARG (nodetype):
+    pass
 
 def visualiseAST (nodes):
     result = ""
@@ -693,7 +695,7 @@ def parser (tokens, where=0, mainparser=False):
                 else:
                     treturn = varieable(tokenvalue), where+1
 
-            elif token == ["symbol", "("]:
+            elif token[:2] == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
 
                 if not nw < len(tokens) or tokens[nw][:2] != ["symbol", ")"]:
@@ -705,7 +707,7 @@ def parser (tokens, where=0, mainparser=False):
 
                 treturn = node, nw+1
 
-            elif token == ["symbol", "{"]:
+            elif token[:2] == ["symbol", "{"]:
                 x, index = 1, 1
                 expectingassignment, expectingargument = None, True
                 computedkey, cvalue = False, None
@@ -805,6 +807,8 @@ def parser (tokens, where=0, mainparser=False):
                     sys.exit(1)
 
                 treturn = set(currentset), where+x+1
+            elif len(tokens) > where+1 and token[:2] == ["keyword", "function"] and tokens[where+1][:2] == ["symbol", "("]:
+                pass
             elif token[:2] == ["keyword", "if"]:
                 condition, nw = parseexpression(tokens, where+1)
 
@@ -835,6 +839,8 @@ def parser (tokens, where=0, mainparser=False):
                         else:
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nGot unary operator '{tokenvalue}', but no operand\n\033[90m{script}, line {tokens[where][2]}\033[0m")
                             sys.exit(1)
+            elif token[:2] == ["operator", "..."]:
+                return VARARG(), where+1
 
             if treturn != (None, None):
                 if primary:
@@ -1009,6 +1015,7 @@ def parser (tokens, where=0, mainparser=False):
                         result.append(node)
                     else:
                         return node, where
+                    continue
 
                 isassignment = False
 
@@ -1101,17 +1108,25 @@ def parser (tokens, where=0, mainparser=False):
         if token[:2] == ["keyword", "if"]:
             condition, nw = parseexpression(tokens, where+1)
 
-            if tokens[nw][:2] != ["keyword", "then"]:
+            if len(tokens) > nw and tokens[nw][:2] != ["keyword", "then"]:
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the condition for the if statement\n\033[90m{script}, line {tokenline}\033[0m")
                 sys.exit(1)
 
-            body, nw = parser(tokens, nw+1)
+            body = []
+            x = 1
+            while len(tokens) > nw+x:
+                if tokens[nw+x][:2] == ["keyword", "end"]:
+                    break
 
-            if tokens[nw][:2] != ["keyword", "end"]:
+                statement, nnw = parser(tokens, nw+x)
+                x = nnw-nw
+                body.append(statement)
+
+            if not len(tokens) > nw+x:
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement\n\033[90m{script}, line {tokenline}\033[0m")
                 sys.exit(1)
 
-            where = nw+1
+            where = nw+x+1
             if mainparser:
                 result.append(IFstatement(condition, body))
             else:
@@ -1119,7 +1134,40 @@ def parser (tokens, where=0, mainparser=False):
             continue
 
         if token[:2] == ["keyword", "return"]:
-            pass
+            x = 1
+            expectingargument = True
+            toreturn = []
+            while len(tokens) > where+x:
+                if tokens[where+x][:2] == ["symbol", ","]:
+                    if expectingargument:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument, got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+                    expectingargument = True
+                    x += 1
+                    continue
+
+                if expectingargument:
+                    if x == 1 and tokens[where+x][2] != tokenline:
+                        toreturn = [nil()]
+                        break
+
+                    arg, nw = parseexpression(tokens, where+x)
+                    x = nw-where
+                    toreturn.append(arg)
+                    continue
+                else:
+                    break
+
+            if expectingargument and x != 1:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument, got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                sys.exit(1)
+
+            where = where+x
+            if mainparser:
+                result.append(RETURN(toreturn))
+            else:
+                return RETURN(toreturn), where
+            continue
 
         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as statement)\n\033[90m{script}, line {tokenline}\033[0m")
         sys.exit(1)

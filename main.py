@@ -660,12 +660,12 @@ def parser (tokens, where=0, mainparser=False):
                 if len(tokens) > where + 1 and tokens[where+1][:2] == ["symbol", "("]:
                     node = varieable(tokenvalue)
                     x = where + 1
-                    while x < len(tokens) and tokens[x] == ["symbol", "("]:
+                    while x < len(tokens) and tokens[x][:2] == ["symbol", "("]:
                         x += 1
                         args = []
                         expectingargument = True
                         while x < len(tokens):
-                            if tokens[x] == ["symbol", ")"]:
+                            if tokens[x][:2] == ["symbol", ")"]:
                                 if expectingargument and len(args) != 0:
                                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[x][2]}\033[0m")
                                     sys.exit(1)
@@ -673,7 +673,7 @@ def parser (tokens, where=0, mainparser=False):
                                 x += 1
                                 break
 
-                            if tokens[x] == ["symbol", ","]:
+                            if tokens[x][:2] == ["symbol", ","]:
                                 if expectingargument and len(args) != 0:
                                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[x][2]}\033[0m")
                                     sys.exit(1)
@@ -696,7 +696,7 @@ def parser (tokens, where=0, mainparser=False):
             elif token == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
 
-                if len(tokens) > nw or tokens[nw][:2] != ["symbol", ")"]:
+                if not nw < len(tokens) or tokens[nw][:2] != ["symbol", ")"]:
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis, missing ')'")
                     sys.exit(1)
                 if nw == where + 2:
@@ -902,7 +902,7 @@ def parser (tokens, where=0, mainparser=False):
 
     while where < len(tokens): #ignorethislooptookthx
         token = tokens[where]
-        tokentype, tokenvalue = token[0], token[1]
+        tokentype, tokenvalue, tokenline = token[0], token[1], token[2]
 
         if token[:2] == ["keyword", "local"]:
             x = 1
@@ -1108,7 +1108,7 @@ def parser (tokens, where=0, mainparser=False):
             body, nw = parser(tokens, nw+1)
 
             if tokens[nw][:2] != ["keyword", "end"]:
-                print("\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement\n\033[90m{script}, line {tokenline}\033[0m")
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement\n\033[90m{script}, line {tokenline}\033[0m")
                 sys.exit(1)
 
             where = nw+1

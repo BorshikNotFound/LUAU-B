@@ -295,7 +295,7 @@ def lexer ():
         if tcontinue == True: continue
 
         if not escaped:
-            tokens = {"true": ["bool", "true", getline(where)], "True": ["bool", "true", getline(where)], "false": ["bool", "false", getline(where)], "False": ["bool", "false", getline(where)], "nil": ["nil", "nil", getline(where)]}
+            tokens = {"true": ["bool", "true", getline(x)], "True": ["bool", "true", getline(x)], "false": ["bool", "false", getline(x)], "False": ["bool", "false", getline(x)], "nil": ["nil", "nil", getline(x)]}
 
             tcontinue = False
             for valuetype, token in tokens.items():
@@ -999,7 +999,7 @@ def parser (tokens, where=0, mainparser=False):
                             args.append(argument)
                             expectingargument = False
                         else:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n\033[90m{script}, line {tokens[x][2]}\033[0m")
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n\033[90m{script}\033[0m")
                             sys.exit(1)
 
                         node = functioncall(node, args)

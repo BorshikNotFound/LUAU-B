@@ -945,7 +945,7 @@ def parser (tokens, where=0, mainparser=False):
 
                             if expectingargument:
                                 arg, nnw = parseexpression(tokens, where+x+y)
-                                y += 1
+                                y = where+x-y
                                 expectingargument = False
                                 continue
                             else:
@@ -962,7 +962,7 @@ def parser (tokens, where=0, mainparser=False):
 
                     break
 
-                if primary: return treturn
+                if primary: return node, nw
 
                 operatorlevels = [["or"], ["and"], ["==", "~=", "<", ">", "<=", ">="], ["+", "-"], ["*", "/", "//", "%"], ["^"]]
                 operatorlevels.reverse()
@@ -1028,6 +1028,8 @@ def parser (tokens, where=0, mainparser=False):
         tokentype, tokenvalue, tokenline = token[0], token[1], token[2]
 
         if len(tokens) > where+3 and token[:2] == ["keyword", "local"] and tokens[where+1][:2] == ["keyword", "function"]:
+            name = tokens[where+2][1]
+
             x = 4
             expectingargument = True
             arguments = []
@@ -1084,9 +1086,9 @@ def parser (tokens, where=0, mainparser=False):
 
             where = where+x+1
             if mainparser:
-                result.append(assignment("local", [varieable(tokens[where+2][1])], [function(arguments, body)])) # readability was never an option btw
+                result.append(assignment("local", [varieable(name)], [function(arguments, body)])) # readability was never an option btw
             else:
-                return assignment("local", [varieable(tokens[where+2][1])], [function(arguments, body)]), where
+                return assignment("local", [varieable(name)], [function(arguments, body)]), where
             continue
 
         if token[:2] == ["keyword", "local"]:

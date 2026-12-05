@@ -690,41 +690,7 @@ def parser (tokens, where=0, mainparser=False):
                         add = 3
                 treturn = number(num), where + add
             elif tokentype == "identifier":
-                if len(tokens) > where + 1 and tokens[where+1][:2] == ["symbol", "("]:
-                    node = varieable(tokenvalue)
-                    x = where + 1
-                    while x < len(tokens) and tokens[x][:2] == ["symbol", "("]:
-                        x += 1
-                        args = []
-                        expectingargument = True
-                        while x < len(tokens):
-                            if tokens[x][:2] == ["symbol", ")"]:
-                                if expectingargument and len(args) != 0:
-                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[x][2]}\033[0m")
-                                    sys.exit(1)
-
-                                x += 1
-                                break
-
-                            if tokens[x][:2] == ["symbol", ","]:
-                                if expectingargument and len(args) != 0:
-                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[x][2]}\033[0m")
-                                    sys.exit(1)
-
-                                expectingargument = True
-                                x += 1
-                                continue
-
-                            argument, x = parseexpression(tokens, x)
-                            args.append(argument)
-                            expectingargument = False
-                        else:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n\033[90m{script}, line {tokenline}\033")
-                            sys.exit(1)
-                        node = functioncall(node, args)
-                    treturn = node, x
-                else:
-                    treturn = varieable(tokenvalue), where+1
+                treturn = varieable(tokenvalue), where+1
 
             elif token[:2] == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
@@ -958,6 +924,42 @@ def parser (tokens, where=0, mainparser=False):
                             x = nw - where
                             continue
 
+                    if tokens[where+x][:2] == ["symbol", "("]:
+                        y = 1
+                        expectingargument = False
+                        args = []
+                        while len(tokens) > where+x+y:
+                            if tokens[where+x+y][:2] == ["symbol", ","]:
+                                if expectingargument:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                    sys.exit(1)
+                                expectingargument = True
+                                y += 1
+                                continue
+
+                            if tokens[where+x+y][:2] == ["symbol", ")"]:
+                                if expectingargument and y != 1:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                    sys.exit(1)
+                                break
+
+                            if expectingargument:
+                                arg, nnw = parseexpression(tokens, where+x+y)
+                                y += 1
+                                expectingargument = False
+                                continue
+                            else:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                                sys.exit(1)
+
+                        if not len(tokens) > where+x+y:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+
+                        node, nw = functioncall(node, args), where+x+y+1
+                        x = nw - where
+                        continue
+
                     break
 
                 if primary: return treturn
@@ -1155,44 +1157,6 @@ def parser (tokens, where=0, mainparser=False):
             continue
         else:
             if tokentype == "identifier":
-                if len(tokens) > where + 1 and tokens[where+1][:2] == ["symbol", "("]:
-                    node = varieable(tokenvalue)
-                    x = where + 1
-                    while x < len(tokens) and tokens[x][:2] == ["symbol", "("]:
-                        x += 1
-                        args = []
-                        expectingargument = True
-                        while x < len(tokens):
-                            if tokens[x][:2] == ["symbol", ")"]:
-                                if expectingargument and len(args) != 0:
-                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[x][2]}\033[0m")
-                                    sys.exit(1)
-                                x += 1
-                                break
-
-                            if tokens[x][:2] == ["symbol", ","]:
-                                if expectingargument and len(args) != 0:
-                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[x][2]}\033[0m")
-                                    sys.exit(1)
-                                expectingargument = True
-                                x += 1
-                                continue
-
-                            argument, x = parseexpression(tokens, x)
-                            args.append(argument)
-                            expectingargument = False
-                        else:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n\033[90m{script}\033[0m")
-                            sys.exit(1)
-
-                        node = functioncall(node, args)
-
-                    where = x
-                    if mainparser:
-                        result.append(node)
-                    else:
-                        return node, where
-                    continue
                 isassignment = False
                 x = 0
                 expectingargument = True
@@ -1207,7 +1171,7 @@ def parser (tokens, where=0, mainparser=False):
                         x += 1
                         continue
 
-                    if not expectingargument and not tokens[where+x][0] in ["identifier", "number", "string"] and not tokens[where+x][:2] in [["symbol", "."], ["symbol", "["], ["symbol", "]"]]:
+                    if not expectingargument and not tokens[where+x][0] in ["identifier", "number", "string"] and not tokens[where+x][:2] in [["symbol", "."], ["symbol", "["], ["symbol", "]"], ["symbol", "("], ["symbol", ")"]]:
                         break
                     else:
                         x += 1

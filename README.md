@@ -15,3 +15,7 @@ Documentation: https://borshik.is-a.dev/luaub/
 > [!CAUTION]
 > Luau:B, shik.writer and ushik are still in development.
 ---
+
+## Getting started
+
+Luau:B is still in development and has no official releases. You can install the source code however.

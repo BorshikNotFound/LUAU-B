@@ -10,7 +10,7 @@ Documentation: https://borshik.is-a.dev/luaub/
 
 ---
 > [!NOTE]
-> Luau:B is an idependent, python based programming language based off Luau. It is not the official Luau implementation or a Roblox product.</sub>
+> Luau:B is an independent, python based programming language based off Luau. It is not the official Luau implementation or a Roblox product.
 
 > [!CAUTION]
 > Luau:B, shik.writer and ushik are still in development.

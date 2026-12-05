@@ -536,6 +536,10 @@ class IFexpression (nodetype):
         self.iffalse = iffalse
 class VARARG (nodetype):
     pass
+class indexaccess (nodetype):
+    def __init__ (self, obj, index):
+        self.object = obj
+        self.index = index
 
 def visualiseAST (nodes):
     result = ""
@@ -632,6 +636,22 @@ def visualiseAST (nodes):
                 if isinstance(node, RETURN):
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} value: 'list'\n"
                     self([node.value], selfdepth+1)
+                if isinstance(node, memberaccess):
+                    obj = node.object
+                    if isinstance(node.object, (nodetype, list)): obj = f"{type(node.object).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} object: '{obj}'\n"
+                    self([node.object], selfdepth+1)
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} child: '{node.child}'\n"
+                    self([node.child], selfdepth+1)
+                if isinstance(node, indexaccess):
+                    obj = node.object
+                    if isinstance(node.object, (nodetype, list)): obj = f"{type(node.object).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} object: '{obj}'\n"
+                    self([node.object], selfdepth+1)
+                    ind = node.index
+                    if isinstance(node.index, (nodetype, list)): ind = f"{type(node.object).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} index '{ind}'\n"
+                    self([node.index], selfdepth+1)
 
     for node in nodes:
         result += f"{type(node).__name__}\n"
@@ -913,10 +933,35 @@ def parser (tokens, where=0, mainparser=False):
                 treturn = VARARG(), where+1
 
             if treturn != (None, None):
-                if primary:
-                    return treturn
-
                 node, nw = treturn[0], treturn[1]
+
+                x = 1
+                while len(tokens) > where+x:
+                    if tokens[where+x][:2] == ["symbol", "."]:
+                        if len(tokens) > where+x+1 and tokens[where+x+1][0] == "identifier":
+                            node, nw = memberaccess(node, tokens[where+x+1][1]), where+x+2
+                            x += 2
+                            continue
+                        else:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nInvalid child for member access (paths)\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+
+                    if tokens[where+x][:2] == ["symbol", "["]:
+                        if len(tokens) > where+x+1:
+                            index, nnw = parseexpression(tokens, where+x+1)
+
+                            if not len(tokens) > nnw or tokens[nnw][:2] != ["symbol", "]"]:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ']' to close member access (paths) or index access\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                                sys.exit(1)
+
+                            node, nw = indexaccess(node, index), nnw+1
+                            x = nw - where
+                            continue
+
+                    break
+
+                if primary: return treturn
+
                 operatorlevels = [["or"], ["and"], ["==", "~=", "<", ">", "<=", ">="], ["+", "-"], ["*", "/", "//", "%"], ["^"]]
                 operatorlevels.reverse()
 
@@ -1043,7 +1088,6 @@ def parser (tokens, where=0, mainparser=False):
             continue
 
         if token[:2] == ["keyword", "local"]:
-
             x = 1
             left = []
             expectingargument = True
@@ -1149,9 +1193,7 @@ def parser (tokens, where=0, mainparser=False):
                     else:
                         return node, where
                     continue
-
                 isassignment = False
-
                 x = 0
                 expectingargument = True
                 while where+x < len(tokens):
@@ -1165,7 +1207,7 @@ def parser (tokens, where=0, mainparser=False):
                         x += 1
                         continue
 
-                    if not expectingargument and tokens[where+x][0] != "identifier":
+                    if not expectingargument and not tokens[where+x][0] in ["identifier", "number", "string"] and not tokens[where+x][:2] in [["symbol", "."], ["symbol", "["], ["symbol", "]"]]:
                         break
                     else:
                         x += 1

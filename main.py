@@ -511,8 +511,7 @@ class functioncall (nodetype):
         self.function = name
         self.args = args
 class function (nodetype):
-    def __init__ (self, args, body, name=None):
-        self.name = name
+    def __init__ (self, args, body):
         self.args = args
         self.body = body
 class RETURN (nodetype):
@@ -630,10 +629,9 @@ def visualiseAST (nodes):
                     if isinstance(node.body, (nodetype, list)): bd = f"{type(node.body).__name__}"
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} body: '{bd}'\n"
                     self([node.body], selfdepth+1)
-                    nm = node.name
-                    if isinstance(node.name, (nodetype, list)): nm = f"{type(node.name).__name__}"
-                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} name: '{nm}'\n"
-                    self([node.name], selfdepth+1)
+                if isinstance(node, RETURN):
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} value: 'list'\n"
+                    self([node.value], selfdepth+1)
 
     for node in nodes:
         result += f"{type(node).__name__}\n"
@@ -982,7 +980,70 @@ def parser (tokens, where=0, mainparser=False):
         token = tokens[where]
         tokentype, tokenvalue, tokenline = token[0], token[1], token[2]
 
+        if len(tokens) > where+3 and token[:2] == ["keyword", "local"] and tokens[where+1][:2] == ["keyword", "function"]:
+            x = 4
+            expectingargument = True
+            arguments = []
+            while len(tokens) > where+x:
+                if tokens[where+x][:2] == ["symbol", ","]:
+                    if expectingargument:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+                    expectingargument = True
+                    x += 1
+                    continue
+
+                if tokens[where+x][:2] == ["symbol", ")"]:
+                    if expectingargument and x != 4:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+                    x += 1
+                    break
+
+                if expectingargument:
+                    if tokens[where+x][0] == "identifier":
+                        arguments.append(varieable(tokens[where+x][1]))
+                        x += 1
+                        expectingargument = False
+                        continue
+                    elif tokens[where+x][:2] == ["operator", "..."]:
+                        arguments.append(VARARG())
+                        x += 1
+                        expectingargument = False
+                        continue
+                    else:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nInvalid argument\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+                else:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect an argument\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                    sys.exit(1)
+
+                if not len(tokens) > where+x:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis\n\033[90m{script}, line {tokens[where+3][2]}\033[0m")
+                    sys.exit(1)
+
+            body = []
+            while len(tokens) > where+x:
+                if tokens[where+x][:2] == ["keyword", "end"]:
+                    break
+
+                statement, nw = parser(tokens, where+x)
+                x = nw - where
+                body.append(statement)
+
+            if not len(tokens) > where+x:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the function\n\033[90m{script}, line {linenumber}\033[0m")
+                sys.exit(1)
+
+            where = where+x+1
+            if mainparser:
+                result.append(assignment("local", [varieable(tokens[where+2][1])], [function(arguments, body)])) # readability was never an option btw
+            else:
+                return assignment("local", [varieable(tokens[where+2][1])], [function(arguments, body)]), where
+            continue
+
         if token[:2] == ["keyword", "local"]:
+
             x = 1
             left = []
             expectingargument = True

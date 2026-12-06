@@ -677,7 +677,7 @@ def visualiseAST (nodes):
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} object: '{obj}'\n"
                     self([node.object], selfdepth+1)
                     ind = node.index
-                    if isinstance(node.index, (nodetype, list)): ind = f"{type(node.object).__name__}"
+                    if isinstance(node.index, (nodetype, list)): ind = f"{type(node.index).__name__}"
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} index '{ind}'\n"
                     self([node.index], selfdepth+1)
 
@@ -724,7 +724,7 @@ def parser (tokens, where=0, mainparser=False):
                 node, nw = parseexpression(tokens, where+1)
 
                 if not nw < len(tokens) or tokens[nw][:2] != ["symbol", ")"]:
-                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis, missing ')'\n\033[90m{script}, line {tokenline}\033[0m")
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis (or invalid contents)\n\033[90m{script}, line {tokenline}\033[0m")
                     sys.exit(1)
                 if nw == where + 2:
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nEmpty parenthesis\n\033[90m{script}, line {tokenline}\033[0m")
@@ -886,9 +886,9 @@ def parser (tokens, where=0, mainparser=False):
 
                 if not len(tokens) > where+x:
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the function\n\033[90m{script}, line {tokenline}\033[0m")
+                    sys.exit(1)
 
-                where = where+x+1
-                treturn = function(arguments, body), where
+                treturn = function(arguments, body), where+x+1
 
             elif token[:2] == ["keyword", "if"]:
                 condition, nw = parseexpression(tokens, where+1)
@@ -929,7 +929,7 @@ def parser (tokens, where=0, mainparser=False):
             if treturn != (None, None):
                 node, nw = treturn[0], treturn[1]
 
-                x = 1
+                x = nw - where
                 while len(tokens) > where+x:
                     if tokens[where+x][:2] == ["symbol", "."]:
                         if len(tokens) > where+x+1 and tokens[where+x+1][0] == "identifier":
@@ -1303,6 +1303,9 @@ def parser (tokens, where=0, mainparser=False):
 
                     treturn = assignment("global", left, right), nnewwhere
 
+        elif token[:2] == ["keyword", "while"]:
+            pass
+
         elif token[:2] == ["keyword", "if"]:
             condition, nw = parseexpression(tokens, where+1)
 
@@ -1423,13 +1426,26 @@ def parser (tokens, where=0, mainparser=False):
         elif token[:2] == ["keyword", "continue"]:
             treturn = CONTINUE(), where+1
 
+        elif token[:2] == ["symbol", "("]:
+            if not len(tokens) > where+1:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis\n\033[90m{script}, line {tokenline}\033[0m")
+                sys.exit(1)
+
+            statement, nw = parseexpression(tokens, where+1)
+
+            if not len(tokens) > nw or tokens[nw][:2] != ["symbol", ")"]:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis (or invalid contents)\n\033[90m{script}, line {tokenline}\033[0m")
+                sys.exit(1)
+
+            treturn = statement, nw+1
+
         if treturn != (None, None) or tokentype == "identifier":
             if treturn == (None, None):
                 treturn = (varieable(tokenvalue), where+1)
 
             node, nw = treturn[0], treturn[1]
 
-            x = 1
+            x = nw - where
             while len(tokens) > where+x:
                 if tokens[where+x][:2] == ["symbol", "."]:
                     if len(tokens) > where+x+1 and tokens[where+x+1][0] == "identifier":

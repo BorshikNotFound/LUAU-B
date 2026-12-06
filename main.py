@@ -1312,8 +1312,6 @@ def parser (tokens, where=0, mainparser=False):
                     depth += 1
                     y = 1
 
-                    print("BRANCH TOKEN:", tokens[nw+x])
-
                     if tokens[nw+x][:2] == ["keyword", "elseif"]:
                         if len(tokens) > nw+x+1:
                             elseifcondition, ny = parseexpression(tokens, nw+x+1)

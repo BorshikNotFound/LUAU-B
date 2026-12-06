@@ -610,8 +610,12 @@ def visualiseAST (nodes):
                     self([node.condition], selfdepth+1)
                     bd = node.body
                     if isinstance(node.body, (nodetype, list)): bd = f"{type(node.body).__name__}"
-                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} body: '{bd}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} body: '{bd}'\n"
                     self([node.body], selfdepth+1)
+                    ifn = node.ifnot
+                    if isinstance(node.ifnot, (nodetype, list)): ifn = f"{type(node.ifnot).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} ifnot: '{ifn}'\n"
+                    self([node.ifnot], selfdepth+1)
                 if isinstance(node, IFexpression):
                     cd = node.condition
                     if isinstance(node.condition, (nodetype, list)): cd = f"{type(node.condition).__name__}"
@@ -1297,7 +1301,68 @@ def parser (tokens, where=0, mainparser=False):
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement\n\033[90m{script}, line {tokenline}\033[0m")
                 sys.exit(1)
 
-            treturn = IFstatement(condition, body), nw+x+1
+            cif = IFstatement(condition, body, [])
+            rif = cif
+
+            if tokens[nw+x][0] == "keyword" and tokens[nw+x][1] in ["else", "elseif"]:
+                hadelse = False
+                depth = 0
+                while nw+x < len(tokens):
+                    elseifcondition = None
+                    depth += 1
+                    y = 1
+
+                    print("BRANCH TOKEN:", tokens[nw+x])
+
+                    if tokens[nw+x][:2] == ["keyword", "elseif"]:
+                        if len(tokens) > nw+x+1:
+                            elseifcondition, ny = parseexpression(tokens, nw+x+1)
+
+                            if not len(tokens) > ny or tokens[ny][:2] != ["keyword", "then"]:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'then' to close the elseif condition\n\033[90m{script}, line {tokens[nw+x][2]}\033[0m")
+                                sys.exit(1)
+
+                            y = ny-nw-x+1
+                        else:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a condition for elseif\n\033[90m{script}, line {tokens[nw+x][2]}\033[0m")
+                            sys.exit(1)
+                    elif tokens[nw+x][:2] == ["keyword", "else"]:
+                        if hadelse:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nMultiple 'else' keywords for the if statement. Consider using 'elseif'\n\033[90m{script}, line {tokens[nw+x]}\033[0m")
+                            sys.exit(1)
+                        hadelse = True
+
+                    elif tokens[nw+x][:2] == ["keyword", "end"]:
+                        break
+
+                    else:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement\n\033[90m{script}, line {tokens[nw+x][2]}\033[0m")
+                        sys.exit(1)
+
+                    elsebody = []
+                    while nw+x+y < len(tokens):
+                        if tokens[nw+x+y][0] == "keyword" and tokens[nw+x+y][1] in ["end", "elseif", "else"]:
+                            break
+
+                        statement, nnw = parser(tokens, nw+x+y)
+                        y = nnw-nw-x
+                        elsebody.append(statement)
+
+                    if not nw+x+y < len(tokens):
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement\n\033[90m{script}, line {tokens[nw+x][2]}\033[0m")
+                        sys.exit(1)
+
+                    if not elseifcondition is None:
+                        cif.ifnot = IFstatement(elseifcondition, elsebody, [])
+                        cif = cif.ifnot
+                    else:
+                        cif.ifnot = elsebody
+                        x += y
+                        break
+
+                    x += y
+
+            treturn = rif, nw+x+1
 
         elif token[:2] == ["keyword", "return"]:
             x = 1

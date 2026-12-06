@@ -541,6 +541,29 @@ class indexaccess (nodetype):
     def __init__ (self, obj, index):
         self.object = obj
         self.index = index
+class WHILE (nodetype):
+    def __init__ (self, condition, body):
+        self.condition = condition
+        self.body = body
+class REPEAT (nodetype):
+    def __init__ (self, until, body):
+        self.until = until
+        self.body = body
+class FORNUM (nodetype):
+    def __init__ (self, var, start, end, step):
+        self.varieables = var
+        self.start = start
+        self.end = end
+        self.step = step
+class FOREACH (nodetype):
+    def __init__ (self, vars, iterators, body):
+        self.varieables = vars
+        self.iterators = iterators
+        self.body = body
+class BREAK (nodetype):
+    pass
+class CONTINUE (nodetype):
+    pass
 
 def visualiseAST (nodes):
     result = ""
@@ -1394,6 +1417,12 @@ def parser (tokens, where=0, mainparser=False):
 
             treturn = RETURN(toreturn), where+x
 
+        elif token[:2] == ["keyword", "break"]:
+            treturn = BREAK(), where+1
+
+        elif token[:2] == ["keyword", "continue"]:
+            treturn = CONTINUE(), where+1
+
         if treturn != (None, None) or tokentype == "identifier":
             if treturn == (None, None):
                 treturn = (varieable(tokenvalue), where+1)
@@ -1505,7 +1534,7 @@ def parser (tokens, where=0, mainparser=False):
 
                 break
 
-            if not isinstance(node, (RETURN, IFstatement, functioncall, assignment)): #thisexistssoicanctrl+fhere -- statementallowlist
+            if not isinstance(node, (RETURN, IFstatement, functioncall, assignment, BREAK, CONTINUE, WHILE, REPEAT, FORNUM, FOREACH)): #thisexistssoicanctrl+fhere -- statementallowlist
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected statement, got expression\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                 sys.exit(1)
 

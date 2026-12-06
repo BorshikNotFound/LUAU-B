@@ -51,7 +51,7 @@ if contents.strip().lower() == "hey patrick i thought of something funnier than 
     print("25")
     sys.exit(0)
 
-keywords = ["if", "end", "then", "while", "self", "function", "break", "continue", "return", "else", "elseif", "for", "do", "in", "local", "and", "or", "not"]
+keywords = ["if", "end", "then", "while", "function", "break", "continue", "return", "else", "elseif", "for", "do", "in", "local", "and", "or", "not"]
 def lexer ():
     result = []
 
@@ -460,10 +460,10 @@ def lexer ():
         x += 1
 
     if instring:
-        print("\033[1;31mFATAL:\033[0m Unterminated string")
+        print(f"\033[1;31mFATAL:\033[0m Unterminated string\n\033[90m{script}\033[0m")
         sys.exit(1)
     if result == []:
-        print("\033[33mWARNING:\033[0m Empty script")
+        print(f"\033[33mWARNING:\033[0m Empty script\n\033[90m{script}\033[0m")
         return
 
     if verbose == True: print(f"\033[1mLEXER TOKENS:\033[0m\n\n{result}")
@@ -491,9 +491,10 @@ class AND (nodetype):
         self.left = left
         self.right = right
 class IFstatement (nodetype):
-    def __init__ (self, condition, body):
+    def __init__ (self, condition, body, ifnot=[]):
         self.condition = condition
         self.body = body
+        self.ifnot = ifnot
 class Bexpression (nodetype):
     def __init__ (self, left, operator, right):
         self.left = left
@@ -536,6 +537,10 @@ class IFexpression (nodetype):
         self.iffalse = iffalse
 class VARARG (nodetype):
     pass
+class indexaccess (nodetype):
+    def __init__ (self, obj, index):
+        self.object = obj
+        self.index = index
 
 def visualiseAST (nodes):
     result = ""
@@ -632,6 +637,22 @@ def visualiseAST (nodes):
                 if isinstance(node, RETURN):
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} value: 'list'\n"
                     self([node.value], selfdepth+1)
+                if isinstance(node, memberaccess):
+                    obj = node.object
+                    if isinstance(node.object, (nodetype, list)): obj = f"{type(node.object).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} object: '{obj}'\n"
+                    self([node.object], selfdepth+1)
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} child: '{node.child}'\n"
+                    self([node.child], selfdepth+1)
+                if isinstance(node, indexaccess):
+                    obj = node.object
+                    if isinstance(node.object, (nodetype, list)): obj = f"{type(node.object).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} object: '{obj}'\n"
+                    self([node.object], selfdepth+1)
+                    ind = node.index
+                    if isinstance(node.index, (nodetype, list)): ind = f"{type(node.object).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} index '{ind}'\n"
+                    self([node.index], selfdepth+1)
 
     for node in nodes:
         result += f"{type(node).__name__}\n"
@@ -670,50 +691,16 @@ def parser (tokens, where=0, mainparser=False):
                         add = 3
                 treturn = number(num), where + add
             elif tokentype == "identifier":
-                if len(tokens) > where + 1 and tokens[where+1][:2] == ["symbol", "("]:
-                    node = varieable(tokenvalue)
-                    x = where + 1
-                    while x < len(tokens) and tokens[x][:2] == ["symbol", "("]:
-                        x += 1
-                        args = []
-                        expectingargument = True
-                        while x < len(tokens):
-                            if tokens[x][:2] == ["symbol", ")"]:
-                                if expectingargument and len(args) != 0:
-                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[x][2]}\033[0m")
-                                    sys.exit(1)
-
-                                x += 1
-                                break
-
-                            if tokens[x][:2] == ["symbol", ","]:
-                                if expectingargument and len(args) != 0:
-                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[x][2]}\033[0m")
-                                    sys.exit(1)
-
-                                expectingargument = True
-                                x += 1
-                                continue
-
-                            argument, x = parseexpression(tokens, x)
-                            args.append(argument)
-                            expectingargument = False
-                        else:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n\033[90m{script}, line {tokenline}\033")
-                            sys.exit(1)
-                        node = functioncall(node, args)
-                    treturn = node, x
-                else:
-                    treturn = varieable(tokenvalue), where+1
+                treturn = varieable(tokenvalue), where+1
 
             elif token[:2] == ["symbol", "("]:
                 node, nw = parseexpression(tokens, where+1)
 
                 if not nw < len(tokens) or tokens[nw][:2] != ["symbol", ")"]:
-                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis, missing ')'")
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnterminated parenthesis, missing ')'\n\033[90m{script}, line {tokenline}\033[0m")
                     sys.exit(1)
                 if nw == where + 2:
-                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nEmpty parenthesis")
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nEmpty parenthesis\n\033[90m{script}, line {tokenline}\033[0m")
                     sys.exit(1)
 
                 treturn = node, nw+1
@@ -753,7 +740,7 @@ def parser (tokens, where=0, mainparser=False):
                         index += 1
                         continue
 
-                    if tokens[where+x] == ["symbol", ","]:
+                    if tokens[where+x][:2] == ["symbol", ","]:
                         expectingargument = True
                         x += 1
                         continue
@@ -913,10 +900,115 @@ def parser (tokens, where=0, mainparser=False):
                 treturn = VARARG(), where+1
 
             if treturn != (None, None):
-                if primary:
-                    return treturn
-
                 node, nw = treturn[0], treturn[1]
+
+                x = 1
+                while len(tokens) > where+x:
+                    if tokens[where+x][:2] == ["symbol", "."]:
+                        if len(tokens) > where+x+1 and tokens[where+x+1][0] == "identifier":
+                            node, nw = memberaccess(node, tokens[where+x+1][1]), where+x+2
+                            x += 2
+                            continue
+                        else:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nInvalid child for member access (paths)\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+
+                    if tokens[where+x][:2] == ["symbol", "["]:
+                        if len(tokens) > where+x+1:
+                            index, nnw = parseexpression(tokens, where+x+1)
+
+                            if not len(tokens) > nnw or tokens[nnw][:2] != ["symbol", "]"]:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ']' to close member access (paths) or index access\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                                sys.exit(1)
+
+                            node, nw = indexaccess(node, index), nnw+1
+                            x = nw - where
+                            continue
+
+                    if tokens[where+x][:2] == ["symbol", "("]:
+                        y = 1
+                        expectingargument = True
+                        args = []
+                        while len(tokens) > where+x+y:
+                            if tokens[where+x+y][:2] == ["symbol", ","]:
+                                if expectingargument:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                    sys.exit(1)
+                                expectingargument = True
+                                y += 1
+                                continue
+
+                            if tokens[where+x+y][:2] == ["symbol", ")"]:
+                                if expectingargument and y != 1:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                    sys.exit(1)
+                                break
+
+                            if expectingargument:
+                                arg, nnw = parseexpression(tokens, where+x+y)
+                                y = nnw-where-x
+                                args.append(arg)
+                                expectingargument = False
+                                continue
+                            else:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                                sys.exit(1)
+
+                        if not len(tokens) > where+x+y:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')' to close function call\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+
+                        node, nw = functioncall(node, args), where+x+y+1
+                        x = nw - where
+                        continue
+
+                    if tokens[where+x][:2] == ["symbol", ":"]:
+                        if len(tokens) > where+x+2 and tokens[where+x+1][0] == "identifier" and tokens[where+x+2][:2] == ["symbol", "("]:
+                            self, action = node, tokens[where+x+1][1]
+
+                            y = 3
+                            expectingargument = True
+                            args = []
+                            while where+x+y < len(tokens):
+                                if tokens[where+x+y][:2] == ["symbol", ","]:
+                                    if expectingargument:
+                                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                        sys.exit(1)
+                                    expectingargument = True
+                                    y += 1
+                                    continue
+
+                                if tokens[where+x+y][:2] == ["symbol", ")"]:
+                                    if expectingargument and y != 3:
+                                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                        sys.exit(1)
+                                    break
+
+                                if expectingargument:
+                                    arg, nnw = parseexpression(tokens, where+x+y)
+                                    y = nnw-where-x
+                                    args.append(arg)
+                                    expectingargument = False
+                                    continue
+                                else:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                                    sys.exit(1)
+
+                            if not len(tokens) > where+x+y:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')' to close method call (function calls in the form of 'object:dosomething(...)')\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                                sys.exit(1)
+
+                            node, nw = functioncall(memberaccess(node, action), [node, *args]), where+x+y+1
+                            x = nw - where
+                            continue
+                        else:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected method call (function calls in the form of 'object:dosomething(...)')\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+
+                    break
+
+                if primary: return node, nw
+
                 operatorlevels = [["or"], ["and"], ["==", "~=", "<", ">", "<=", ">="], ["+", "-"], ["*", "/", "//", "%"], ["^"]]
                 operatorlevels.reverse()
 
@@ -979,8 +1071,11 @@ def parser (tokens, where=0, mainparser=False):
     while where < len(tokens): #ignorethislooptookthx
         token = tokens[where]
         tokentype, tokenvalue, tokenline = token[0], token[1], token[2]
+        treturn = (None, None)
 
-        if len(tokens) > where+3 and token[:2] == ["keyword", "local"] and tokens[where+1][:2] == ["keyword", "function"]:
+        if len(tokens) > where+3 and token[:2] == ["keyword", "local"] and tokens[where+1][:2] == ["keyword", "function"] and tokens[where+3][:2] == ["symbol", "("]:
+            name = tokens[where+2][1]
+
             x = 4
             expectingargument = True
             arguments = []
@@ -1035,15 +1130,9 @@ def parser (tokens, where=0, mainparser=False):
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the function\n\033[90m{script}, line {linenumber}\033[0m")
                 sys.exit(1)
 
-            where = where+x+1
-            if mainparser:
-                result.append(assignment("local", [varieable(tokens[where+2][1])], [function(arguments, body)])) # readability was never an option btw
-            else:
-                return assignment("local", [varieable(tokens[where+2][1])], [function(arguments, body)]), where
-            continue
+            treturn = assignment("local", [varieable(name)], [function(arguments, body)]), where+x+1
 
-        if token[:2] == ["keyword", "local"]:
-
+        elif token[:2] == ["keyword", "local"]:
             x = 1
             left = []
             expectingargument = True
@@ -1103,55 +1192,10 @@ def parser (tokens, where=0, mainparser=False):
                 if not expectingargument:
                     break
 
-            where = nnewwhere
-            if mainparser:
-                result.append(assignment("local", left, right))
-            else:
-                return assignment("local", left, right), where
-            continue
-        else:
-            if tokentype == "identifier":
-                if len(tokens) > where + 1 and tokens[where+1][:2] == ["symbol", "("]:
-                    node = varieable(tokenvalue)
-                    x = where + 1
-                    while x < len(tokens) and tokens[x][:2] == ["symbol", "("]:
-                        x += 1
-                        args = []
-                        expectingargument = True
-                        while x < len(tokens):
-                            if tokens[x][:2] == ["symbol", ")"]:
-                                if expectingargument and len(args) != 0:
-                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[x][2]}\033[0m")
-                                    sys.exit(1)
-                                x += 1
-                                break
-
-                            if tokens[x][:2] == ["symbol", ","]:
-                                if expectingargument and len(args) != 0:
-                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[x][2]}\033[0m")
-                                    sys.exit(1)
-                                expectingargument = True
-                                x += 1
-                                continue
-
-                            argument, x = parseexpression(tokens, x)
-                            args.append(argument)
-                            expectingargument = False
-                        else:
-                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')'\n\033[90m{script}\033[0m")
-                            sys.exit(1)
-
-                        node = functioncall(node, args)
-
-                    where = x
-                    if mainparser:
-                        result.append(node)
-                    else:
-                        return node, where
-                    continue
-
+            treturn = assignment("local", left, right), nnewwhere
+        elif tokentype == "identifier":
+            if tokentype == "identifier": #ignorethisifstatementkthx
                 isassignment = False
-
                 x = 0
                 expectingargument = True
                 while where+x < len(tokens):
@@ -1165,7 +1209,7 @@ def parser (tokens, where=0, mainparser=False):
                         x += 1
                         continue
 
-                    if not expectingargument and tokens[where+x][0] != "identifier":
+                    if not expectingargument and not tokens[where+x][0] in ["identifier", "number", "string"] and not tokens[where+x][:2] in [["symbol", "."], ["symbol", "["], ["symbol", "]"], ["symbol", "("], ["symbol", ")"]]:
                         break
                     else:
                         x += 1
@@ -1230,15 +1274,9 @@ def parser (tokens, where=0, mainparser=False):
                         if not expectingargument:
                             break
 
-                    if mainparser:
-                        result.append(assignment("global", left, right))
-                    else:
-                        where = newwhere+x
-                        return assignment("global", left, right), where
-                    where = nnewwhere
-                    continue
+                    treturn = assignment("global", left, right), nnewwhere
 
-        if token[:2] == ["keyword", "if"]:
+        elif token[:2] == ["keyword", "if"]:
             condition, nw = parseexpression(tokens, where+1)
 
             if len(tokens) > nw and tokens[nw][:2] != ["keyword", "then"]:
@@ -1248,7 +1286,7 @@ def parser (tokens, where=0, mainparser=False):
             body = []
             x = 1
             while len(tokens) > nw+x:
-                if tokens[nw+x][:2] == ["keyword", "end"]:
+                if tokens[nw+x][0] == "keyword" and tokens[nw+x][1] in ["end", "elseif", "else"]:
                     break
 
                 statement, nnw = parser(tokens, nw+x)
@@ -1259,14 +1297,9 @@ def parser (tokens, where=0, mainparser=False):
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the if statement\n\033[90m{script}, line {tokenline}\033[0m")
                 sys.exit(1)
 
-            where = nw+x+1
-            if mainparser:
-                result.append(IFstatement(condition, body))
-            else:
-                return IFstatement(condition, body), where
-            continue
+            treturn = IFstatement(condition, body), nw+x+1
 
-        if token[:2] == ["keyword", "return"]:
+        elif token[:2] == ["keyword", "return"]:
             x = 1
             expectingargument = True
             toreturn = []
@@ -1280,7 +1313,7 @@ def parser (tokens, where=0, mainparser=False):
                     continue
 
                 if expectingargument:
-                    if x == 1 and tokens[where+x][2] != tokenline:
+                    if x == 1 and tokens[where+x][2] != tokenline and not tokens[where+x][0] in ["keyword"]:
                         toreturn = [nil()]
                         break
 
@@ -1296,12 +1329,129 @@ def parser (tokens, where=0, mainparser=False):
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected an argument, got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                 sys.exit(1)
 
-            where = where+x
+            treturn = RETURN(toreturn), where+x
+
+        if treturn != (None, None) or tokentype == "identifier":
+            if treturn == (None, None):
+                treturn = (varieable(tokenvalue), where+1)
+
+            node, nw = treturn[0], treturn[1]
+
+            x = 1
+            while len(tokens) > where+x:
+                if tokens[where+x][:2] == ["symbol", "."]:
+                    if len(tokens) > where+x+1 and tokens[where+x+1][0] == "identifier":
+                        node, nw = memberaccess(node, tokens[where+x+1][1]), where+x+2
+                        x += 2
+                        continue
+                    else:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nInvalid child for member access (paths)\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+
+                if tokens[where+x][:2] == ["symbol", "["]:
+                    if len(tokens) > where+x+1:
+                        index, nnw = parseexpression(tokens, where+x+1)
+
+                        if not len(tokens) > nnw or tokens[nnw][:2] != ["symbol", "]"]:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ']' to close member access (paths) or index access\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+
+                        node, nw = indexaccess(node, index), nnw+1
+                        x = nw - where
+                        continue
+
+                if tokens[where+x][:2] == ["symbol", "("]:
+                    y = 1
+                    expectingargument = True
+                    args = []
+                    while len(tokens) > where+x+y:
+                        if tokens[where+x+y][:2] == ["symbol", ","]:
+                            if expectingargument:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                sys.exit(1)
+                            expectingargument = True
+                            y += 1
+                            continue
+
+                        if tokens[where+x+y][:2] == ["symbol", ")"]:
+                            if expectingargument and y != 1:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                sys.exit(1)
+                            break
+
+                        if expectingargument:
+                            arg, nnw = parseexpression(tokens, where+x+y)
+                            y = nnw-where-x
+                            args.append(arg)
+                            expectingargument = False
+                            continue
+                        else:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+
+                    if not len(tokens) > where+x+y:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')' to close function call\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+
+                    node, nw = functioncall(node, args), where+x+y+1
+                    x = nw - where
+                    continue
+
+                if tokens[where+x][:2] == ["symbol", ":"]:
+                    if len(tokens) > where+x+2 and tokens[where+x+1][0] == "identifier" and tokens[where+x+2][:2] == ["symbol", "("]:
+                        self, action = node, tokens[where+x+1][1]
+
+                        y = 3
+                        args = []
+                        expectingargument = True
+                        while where+x+y < len(tokens):
+                            if tokens[where+x+y][:2] == ["symbol", ","]:
+                                if expectingargument:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                    sys.exit(1)
+                                expectingargument = True
+                                y += 1
+                                continue
+
+                            if tokens[where+x+y][:2] == ["symbol", ")"]:
+                                if expectingargument and y != 3:
+                                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ')'\n\033[90m{script}, line {tokens[where+x+y][2]}\033[0m")
+                                    sys.exit(1)
+                                break
+
+                            if expectingargument:
+                                arg, nnw = parseexpression(tokens, where+x+y)
+                                y = nnw-where-x
+                                args.append(arg)
+                                expectingargument = False
+                                continue
+                            else:
+                                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                                sys.exit(1)
+
+                        if not len(tokens) > where+x+y:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')' to close method call (function calls in the form of 'object:dosomething(...)')\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+
+                        node, nw = functioncall(memberaccess(node, action), [node, *args]), where+x+y+1
+                        x = nw - where
+                        continue
+                    else:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected method call (function calls in the form of 'object:dosomething(...)')\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+
+                break
+
+            if not isinstance(node, (RETURN, IFstatement, functioncall, assignment)): #thisexistssoicanctrl+fhere -- statementallowlist
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected statement, got expression\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                sys.exit(1)
+
+            where = nw
             if mainparser:
-                result.append(RETURN(toreturn))
+                result.append(node)
+                continue
             else:
-                return RETURN(toreturn), where
-            continue
+                return node, where
 
         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as statement)\n\033[90m{script}, line {tokenline}\033[0m")
         sys.exit(1)

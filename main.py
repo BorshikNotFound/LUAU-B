@@ -51,7 +51,7 @@ if contents.strip().lower() == "hey patrick i thought of something funnier than 
     print("25")
     sys.exit(0)
 
-keywords = ["if", "end", "then", "while", "function", "break", "continue", "return", "else", "elseif", "for", "do", "in", "local", "and", "or", "not"]
+keywords = ["if", "end", "then", "while", "function", "break", "continue", "return", "else", "elseif", "for", "do", "in", "local", "and", "or", "not", "repeat", "until"]
 def lexer ():
     result = []
 
@@ -274,7 +274,7 @@ def lexer ():
                     lastescaped = False
                     continue
         tcontinue = False
-        for check in ["^", "%", "#", "!"]:
+        for check in ["^", "%", "#"]:
             if char == check and not escaped:
                 result.append(["operator", check, getline(x)])
                 last = check
@@ -678,8 +678,26 @@ def visualiseAST (nodes):
                     self([node.object], selfdepth+1)
                     ind = node.index
                     if isinstance(node.index, (nodetype, list)): ind = f"{type(node.index).__name__}"
-                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} index '{ind}'\n"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} index: '{ind}'\n"
                     self([node.index], selfdepth+1)
+                if isinstance(node, WHILE):
+                    cd = node.condition
+                    if isinstance(node.condition, (nodetype, list)): cd = f"{type(node.condition).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} condition: '{cd}'\n"
+                    self([node.condition], selfdepth+1)
+                    bd = node.body
+                    if isinstance(node.body, (nodetype, list)): bd = f"{type(node.body).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} body: '{bd}'\n"
+                    self([node.body], selfdepth+1)
+                if isinstance(node, REPEAT):
+                    utl = node.until
+                    if isinstance(node.until, (nodetype, list)): utl = f"{type(node.until).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} until: '{utl}'\n"
+                    self([node.until], selfdepth+1)
+                    bd = node.body
+                    if isinstance(node.body, (nodetype, list)): bd = f"{type(node.body).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} body: '{bd}'\n"
+                    self([node.body], selfdepth+1)
 
     for node in nodes:
         result += f"{type(node).__name__}\n"
@@ -1303,9 +1321,6 @@ def parser (tokens, where=0, mainparser=False):
 
                     treturn = assignment("global", left, right), nnewwhere
 
-        elif token[:2] == ["keyword", "while"]:
-            pass
-
         elif token[:2] == ["keyword", "if"]:
             condition, nw = parseexpression(tokens, where+1)
 
@@ -1387,6 +1402,55 @@ def parser (tokens, where=0, mainparser=False):
                     x += y
 
             treturn = rif, nw+x+1
+
+        elif token[:2] == ["keyword", "while"]:
+            if not len(tokens) > where+1:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected condition in a while loop\n\033[90m{script}, line {tokenline}\033[0m")
+                sys.exit(1)
+
+            condition, nw = parseexpression(tokens, where+1)
+
+            if not len(tokens) > nw and tokens[nw] != ["keyword", "do"]:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'do' to close the condition (while loop)\n\033[90m{script}, line {tokens[nw]}\033[0m")
+                sys.exit(1)
+
+            x = 1
+            body = []
+            while len(tokens) > nw+x:
+                if tokens[nw+x][:2] == ["keyword", "end"]:
+                    break
+
+                statement, nnw = parseexpression(tokens, nw+x)
+                x = nnw-nw
+                body.append(statement)
+
+            if not len(tokens) > nw+x:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the while loop\n\033[90m{script}, line {tokenline}\033[0m")
+                sys.exit(1)
+
+            treturn = WHILE(condition, body), nw+x+1
+
+        elif token[:2] == ["keyword", "repeat"]:
+            x = 1
+            body = []
+            while len(tokens) > where+x:
+                if tokens[where+x][:2] == ["keyword", "until"]:
+                    break
+
+                statement, nw = parser(tokens, where+x)
+                x = nw - where
+                body.append(statement)
+
+            if not len(tokens) > where+x:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'until' to close the repeat loop\n\033[90m{script}, line {tokenline}\033[0m")
+                sys.exit(1)
+            elif not len(tokens) > where+x+1:
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a condition for 'until'\n\033[90m{script}, line {tokenline}\033[0m")
+                sys.exit(1)
+
+            until, nw = parseexpression(tokens, where+x+1)
+
+            treturn = REPEAT(until, body), nw
 
         elif token[:2] == ["keyword", "return"]:
             x = 1

@@ -550,10 +550,11 @@ class REPEAT (nodetype):
         self.until = until
         self.body = body
 class FORNUM (nodetype):
-    def __init__ (self, var, start, end, step):
+    def __init__ (self, var, start, end, body, step=number(1)):
         self.varieables = var
         self.start = start
         self.end = end
+        self.body = body
         self.step = step
 class FOREACH (nodetype):
     def __init__ (self, vars, iterators, body):
@@ -694,6 +695,40 @@ def visualiseAST (nodes):
                     if isinstance(node.until, (nodetype, list)): utl = f"{type(node.until).__name__}"
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} until: '{utl}'\n"
                     self([node.until], selfdepth+1)
+                    bd = node.body
+                    if isinstance(node.body, (nodetype, list)): bd = f"{type(node.body).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} body: '{bd}'\n"
+                    self([node.body], selfdepth+1)
+                if isinstance(node, FORNUM):
+                    vars = node.varieables
+                    if isinstance(node.varieables, (nodetype, list)): vars = f"{type(node.varieables).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} variables: '{vars}'\n"
+                    self([node.varieables], selfdepth+1)
+                    stt = node.start
+                    if isinstance(node.start, (nodetype, list)): stt = f"{type(node.start).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} start: '{stt}'\n"
+                    self([node.start], selfdepth+1)
+                    ed = node.end
+                    if isinstance(node.end, (nodetype, list)): ed = f"{type(node.end).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} end: '{ed}'\n"
+                    self([node.end], selfdepth+1)
+                    bd = node.body
+                    if isinstance(node.body, (nodetype, list)): bd = f"{type(node.body).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} body: '{bd}'\n"
+                    self([node.body], selfdepth+1)
+                    stp = node.body
+                    if isinstance(node.step, (nodetype, list)): stp = f"{type(node.step).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} step: '{stp}'\n"
+                    self([node.step], selfdepth+1)
+                if isinstance(node, FOREACH):
+                    vars = node.varieables
+                    if isinstance(node.varieables, (nodetype, list)): vars = f"{type(node.varieables).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} variables: '{vars}'\n"
+                    self([node.varieables], selfdepth+1)
+                    itr = node.iterators
+                    if isinstance(node.iterators, (nodetype, list)): itr = f"{type(node.iterators).__name__}"
+                    result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} iterators: '{itr}'\n"
+                    self([node.iterators], selfdepth+1)
                     bd = node.body
                     if isinstance(node.body, (nodetype, list)): bd = f"{type(node.body).__name__}"
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} body: '{bd}'\n"
@@ -1060,7 +1095,7 @@ def parser (tokens, where=0, mainparser=False):
                 x, expectingvalue = nw - where, False
                 toparse = [node]
                 while where+x < len(tokens):
-                    if tokens[where+x][0] in ["keyword", "operator"] and tokens[where+x][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^"]:
+                    if tokens[where+x][0] in ["keyword", "operator"] and tokens[where+x][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", ".."]:
                         if expectingvalue:
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a value, got an operator ({tokens[where+x][1]})\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
@@ -1093,6 +1128,8 @@ def parser (tokens, where=0, mainparser=False):
                     while x < len(toparse) - 1:
                         arg = toparse[x]
 
+                        if arg == "..": arg = "+"
+
                         if isinstance(arg, str) and arg in level:
                             group = [toparse[x-1], arg, toparse[x+1]]
                             toparse[x-1:x+2] = [group]
@@ -1117,6 +1154,7 @@ def parser (tokens, where=0, mainparser=False):
         token = tokens[where]
         tokentype, tokenvalue, tokenline = token[0], token[1], token[2]
         treturn = (None, None)
+        print(token)
 
         if len(tokens) > where+3 and token[:2] == ["keyword", "local"] and tokens[where+1][:2] == ["keyword", "function"] and tokens[where+3][:2] == ["symbol", "("]:
             name = tokens[where+2][1]
@@ -1420,7 +1458,7 @@ def parser (tokens, where=0, mainparser=False):
                 if tokens[nw+x][:2] == ["keyword", "end"]:
                     break
 
-                statement, nnw = parseexpression(tokens, nw+x)
+                statement, nnw = parser(tokens, nw+x)
                 x = nnw-nw
                 body.append(statement)
 
@@ -1451,6 +1489,137 @@ def parser (tokens, where=0, mainparser=False):
             until, nw = parseexpression(tokens, where+x+1)
 
             treturn = REPEAT(until, body), nw
+
+        elif token[:2] == ["keyword", "for"]:
+            x = 1
+            expectingvar = True
+            varieables = []
+            ending = ""
+            while len(tokens) > where+x:
+                if tokens[where+x][:2] == ["symbol", ","]:
+                    if expectingvar:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected variable, got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+                    expectingvar = True
+                    x += 1
+                    continue
+
+                if tokens[where+x][:2] in [["keyword", "in"], ["operator", "="]]:
+                    ending = tokens[where+x][1]
+                    x += 1
+                    break
+
+                if expectingvar:
+                    var, nw = parseexpression(tokens, where+x)
+
+                    if not isinstance(var, varieable):
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected variable, got {type(var).__name__}\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+
+                    x = nw - where
+                    varieables.append(var)
+                    expectingvar = False
+                    continue
+                else:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect a variable\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                    sys.exit(1)
+
+            if ending == "":
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected either 'in' or '=' in the for loop\n\033[90m{script}, line {tokenline}\033[0m")
+                sys.exit(1)
+
+            elif ending == "=":
+                args = []
+                expectingargument = True
+                while where+x < len(tokens):
+                    if tokens[where+x][:2] == ["symbol", ","]:
+                        if expectingargument:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+                        x += 1
+                        expectingargument = True
+                        continue
+
+                    if tokens[where+x][:2] == ["keyword", "do"]:
+                        x += 1
+                        break
+
+                    if expectingargument:
+                        arg, nw = parseexpression(tokens, where+x)
+                        x = nw - where
+                        args.append(arg)
+                        expectingargument = False
+                        continue
+                    else:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect an argument\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+
+                if len(args) not in [2, 3]:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 2 or 3 arguments (start, end, step (optional)), got {len(args)}\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                    sys.exit(1)
+
+                step = number(1)
+                if len(args) == 3: step = args[2]
+
+                body = []
+                while len(tokens) > where+x:
+                    if tokens[where+x][:2] == ["keyword", "end"]:
+                        break
+
+                    statement, nw = parser(tokens, where+x)
+                    body.append(statement)
+                    x = nw - where
+
+                if not len(tokens) > where+x:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the for loop\n\033[90m{script}, line {tokenline}\033[0m")
+                    sys.exit(1)
+
+                treturn = FORNUM(varieables, args[0], args[1], body=body, step=step), where+x+1
+
+            elif ending == "in":
+                args = []
+                expectingargument = True
+                while where+x < len(tokens):
+                    if tokens[where+x][:2] == ["symbol", ","]:
+                        if expectingargument:
+                            print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected argument, got ','\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                            sys.exit(1)
+                        x += 1
+                        expectingargument = True
+                        continue
+
+                    if tokens[where+x][:2] == ["keyword", "do"]:
+                        x += 1
+                        break
+
+                    if expectingargument:
+                        arg, nw = parseexpression(tokens, where+x)
+                        x = nw - where
+                        args.append(arg)
+                        expectingargument = False
+                        continue
+                    else:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nDidnt expect an argument\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+
+                if not len(tokens) > where+x:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'do' in the for loop\n\033[90m{script}, line {tokenline}\033[0m")
+                    sys.exit(1)
+
+                body = []
+                while len(tokens) > where+x:
+                    if tokens[where+x][:2] == ["keyword", "end"]:
+                        break
+
+                    statement, nw = parser(tokens, where+x)
+                    body.append(statement)
+                    x = nw - where
+
+                if not len(tokens) > where+x:
+                    print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the for loop\n\033[90m{script}, line {tokenline}\033[0m")
+                    sys.exit(1)
+
+                treturn = FOREACH(varieables, args, body), where+x+1
 
         elif token[:2] == ["keyword", "return"]:
             x = 1

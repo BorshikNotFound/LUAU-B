@@ -10,16 +10,17 @@ import random
 import os
 import sys
 import string as streeeng
+import uuid
+import math
 
-version = "shik/dev-0.1"
+version = "shik/dev-0.2"
 
-print("\n")
 if len(sys.argv) < 2:
     print("No script specified. Use --help for usage.")
     sys.exit(1)
 
 script = os.path.abspath(sys.argv[1])
-verbose = ("-v" in sys.argv)
+verbose = ("-v" in sys.argv) or ("-rv" in sys.argv) or ("-vr" in sys.argv)
 
 # terminal bs
 if sys.argv[1] == "--help" or sys.argv[1] == "/?":
@@ -28,28 +29,46 @@ if sys.argv[1] == "--help" or sys.argv[1] == "/?":
 
 \033[1mluaub\033[0m <script> <-- Runs <script>
 \033[1mluaub\033[0m <script> -v <-- Runs <script>, prints debug data
+\033[1mluaub\033[0m -r <string> <-- Executes the code from the string of text
 
-\033[1mluaub --help\033[0m <-- Opens this menu
-\033[1mluaub --version\033[0m <-- Returns Luau:B version""")
+\033[1mluaub\033[0m --help <-- Opens this menu
+\033[1mluaub\033[0m --version <-- Returns Luau:B version""")
     sys.exit(0)
 if sys.argv[1] == "--version":
     print(version)
     sys.exit(0)
-if not os.path.isfile(script):
+if not os.path.isfile(script) and sys.argv[1] != "-r":
     print("\033[1;31mFATAL:\033[0m Invalid script path")
     sys.exit(1)
 
+
 contents = ""
-try:
-    with open(script, "r", encoding="utf-8") as file:
-        contents = file.read()
-except OSError as e:
-    print(f"\033[1;31mFATAL:\033[0m failed to read script\n(OSError; {e})")
-    sys.exit(1)
+if sys.argv[1] != "-r" and sys.argv[1] != "-rv" and sys.argv[1] != "-vr":
+    try:
+        with open(script, "r", encoding="utf-8") as file:
+            contents = file.read()
+    except OSError as e:
+        print(f"\033[1;31mFATAL:\033[0m failed to read script\n(OSError; {e})")
+        sys.exit(1)
+else:
+    if len(sys.argv) == 3:
+        rcontents = ""
+
+        x = 2
+        while len(sys.argv) > x:
+            rcontents += sys.argv[x]
+            x += 1
+
+        contents = rcontents
+        script = "<Luau:B -r>"
+    else:
+        print(f"\033[1;31mFATAL:\033[0m expected one string after -r")
+        sys.exit(1)
 
 if contents.strip().lower() == "hey patrick i thought of something funnier than 24": # yes this is an easter egg
     print("25")
     sys.exit(0)
+
 
 keywords = ["if", "end", "then", "while", "function", "break", "continue", "return", "else", "elseif", "for", "do", "in", "local", "and", "or", "not", "repeat", "until"]
 def lexer ():
@@ -469,6 +488,396 @@ def lexer ():
     if verbose == True: print(f"\033[1mLEXER TOKENS:\033[0m\n\n{result}")
     return result
 
+def luauberror (*args): raise RUNTIMEEXCEPTION("\033[1;31mFATAL:\033[0m", *args, f"\n\033[90m{script}\033[0m")
+
+class empty: pass
+class RUNTIMEEXCEPTION (Exception): pass
+class RUNTIMEOBJECT:
+    def __init__ (self, name=None, parent=None):
+        self.uniqueid = uuid.uuid4().hex
+        self.parent = parent
+        self.name = name
+        self.children = {"IsA": self.IsA, "Destroy": self.Destroy, "Remove": self.Destroy, "Class": type(self).__name__, "UniqueId": self.uniqueid, "Parent": self.parent, "Name": self.name}
+        self.destroyed = False
+
+    def IsA (*args):
+        if len(args) != 2:
+            luauberror(f"object:IsA() takes only one argument")
+
+        self, name = args[0], args[1]
+        return (type(self).__name__ == name)
+
+    def getchild (self, child):
+        try:
+            if isinstance(self.children[child], RUNTIMEOBJECT) and self.children[child].destroyed == True:
+                luauberror(f"Attempted to access a destroyed object")
+
+            return self.children[child]
+        except KeyError:
+            luauberror(f"'...{self.name}.{child}' does not exist")
+
+    def setchild (self, child, value):
+        self.children[child] = value
+
+    def Destroy (*args):
+        if len(args) != 1:
+            luauberror(f"object:Destroy() takes only one argument")
+
+        self.destroyed = True
+        del self
+
+class function:
+    def __init__ (self, args, body, env):
+        self.args = args
+        self.body = body
+        self.env = env
+
+class table (RUNTIMEOBJECT):
+    def __init__ (self, children, parent=None):
+        super().__init__(parent)
+        self.children = children
+
+class DataModel (RUNTIMEOBJECT):
+    def __init__ (self, parent=None):
+        super().__init__(parent) #temporary
+
+class Script (RUNTIMEOBJECT):
+    def __init__ (self, source, parent=None):
+        super().__init__(parent)
+
+        self.children["Source"] = source
+me = Script(contents, script)
+
+class ENV:
+    def __init__ (self, parent=None):
+        self.parent = parent
+        self.var = []
+        self.exitonerror = True
+        self.isfunction = False
+
+    def hasvar (self, target):
+        index = None
+        for i, var in enumerate(self.var):
+            if var[0] == target:
+                index = i
+
+        return index
+
+    def getvar (self, target):
+        if isinstance(target, varieable):
+            target = target.name
+
+        for var in self.var:
+            if var[0] == target:
+                return var[1]
+
+        if not self.parent is None:
+            return self.parent.getvar(target)
+        else:
+            return empty()
+
+    def setvar (self, target, value, local=True):
+        if isinstance(target, varieable):
+                target = target.name
+
+        if local:
+            index = self.hasvar(target)
+
+            if not index is None:
+                self.var[index] = [target, value]
+            else:
+                self.var.append([target, value])
+        else:
+            cenv = self
+
+            while True:
+                if not cenv.hasvar(target) is None:
+                    break
+
+                if not cenv.parent is None:
+                    cenv = cenv.parent
+                else:
+                    break
+
+            cenv.setvar(target, value)
+
+def istruthy (value): return value is not False and value is not None
+
+def luaubprint (*args): print(*args)
+def luaubwarn (*args): print("\033[33mWARNING:\033[0m", *args, f"\n\033[90m{script}\033[0m")
+
+def wait (*args):
+    if len(args) != 1: luauberror("wait() (or task.wait()) takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"wait() (or task.wait()) takes numbers, not {type(args[0]).__name__}")
+    time.sleep(args[0])
+
+def deg (*args):
+    if len(args) != 1: luauberror("math.deg() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.deg() takes numbers, not {type(args[0]).__name__}")
+    return args[0] * 180/math.pi
+def rad (*args):
+    if len(args) != 1: luauberror("math.rad() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.rad() takes numbers, not {type(args[0]).__name__}")
+    return args[0] * math.pi/180
+def sin (*args):
+    if len(args) != 1: luauberror("math.sin() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.sin() takes numbers, not {type(args[0]).__name__}")
+    return math.sin(args[0])
+def cos (*args):
+    if len(args) != 1: luauberror("math.cos() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.cos() takes numbers, not {type(args[0]).__name__}")
+    return math.cos(args[0])
+def tan (*args):
+    if len(args) != 1: luauberror("math.tan() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.tan() takes numbers, not {type(args[0]).__name__}")
+    return math.tan(args[0])
+def sinh (*args):
+    if len(args) != 1: luauberror("math.sinh() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.sinh() takes numbers, not {type(args[0]).__name__}")
+    return math.sinh(args[0])
+def cosh (*args):
+    if len(args) != 1: luauberror("math.cosh() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.cosh() takes numbers, not {type(args[0]).__name__}")
+    return math.cosh(args[0])
+def tanh (*args):
+    if len(args) != 1: luauberror("math.tanh() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.tanh() takes numbers, not {type(args[0]).__name__}")
+    return math.tanh(args[0])
+def asin (*args):
+    if len(args) != 1: luauberror("math.asin() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.asin() takes numbers, not {type(args[0]).__name__}")
+    try:
+        return math.asin(args[0])
+    except ValueError:
+        luauberror("invalid number for math.asin() (not in domain)")
+def acos (*args):
+    if len(args) != 1: luauberror("math.acos() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.acos() takes numbers, not {type(args[0]).__name__}")
+    try:
+        return math.acos(args[0])
+    except ValueError:
+        luauberror("invalid number for math.acos() (not in domain)")
+def atan (*args):
+    if len(args) != 1: luauberror("math.atan() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.atan() takes numbers, not {type(args[0]).__name__}")
+    return math.atan(args[0])
+def mabs (*args):
+    if len(args) != 1: luauberror("math.abs() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.abs() takes numbers, not {type(args[0]).__name__}")
+    return abs(args[0])
+def msign (*args):
+    if len(args) != 1: luauberror("math.sign() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.sign() takes numbers, not {type(args[0]).__name__}")
+    r = 1
+    if args[0] < 0:
+        r = -1
+    elif args[0] == 0:
+        r = 0
+    return r
+def mfloor (*args):
+    if len(args) != 1: luauberror("math.floor() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.floor() takes numbers, not {type(args[0]).__name__}")
+    return math.floor(args[0])
+def mceil (*args):
+    if len(args) != 1: luauberror("math.ceil() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.ceil() takes numbers, not {type(args[0]).__name__}")
+    return math.ceil(args[0])
+def mround (*args):
+    if len(args) != 1: luauberror("math.round() takes only one argument")
+    if not type(args[0]) in (float, int): luauberror(f"math.round() takes numbers, not {type(args[0]).__name__}")
+    return msign(args[0]) * mfloor(mabs(args[0])+0.5)
+def fmod (*args):
+    if len(args) != 2: luauberror("math.fmod() takes only two arguments")
+    if not type(args[0]) in (float, int) or not type(args[1]) in (float, int): luauberror(f"math.fmod() takes numbers, not {type(args[0]).__name__} and {type(args[1]).__name__}")
+    try:
+        return math.fmod(args[0], args[1])
+    except ValueError:
+        luauberror("division by zero in math.fmod()")
+def modf(*args):
+    if len(args) != 1: luauberror("math.modf() takes only one argument")
+    if type(args[0]) not in (float, int): luauberror(f"math.modf() takes numbers, not {type(args[0]).__name__}")
+    return math.modf(args[0])
+def mpow (*args):
+    if len(args) != 2: luauberror("math.pow() takes only two arguments")
+    if not type(args[0]) in (float, int) or not type(args[1]) in (float, int): luauberror(f"math.pow() takes numbers, not {type(args[0]).__name__} and {type(args[1]).__name__}")
+    try:
+        return math.pow(args[0], args[1])
+    except (ValueError, ZeroDivisionError):
+        return math.inf
+def sqrt (*args):
+    if len(args) != 1: luauberror("math.sqrt() takes only one argument")
+    if type(args[0]) not in (float, int): luauberror(f"math.sqrt() takes numbers, not {type(args[0]).__name__}")
+    try:
+        return math.sqrt(args[0])
+    except ValueError:
+        return math.nan
+def rand (*args):
+    if len(args) == 0: return random.random()
+    elif len(args) == 1:
+        if type(args[0]) not in (float, int): luauberror(f"math.random() takes numbers, not {type(args[0]).__name__}")
+        return random.randint(1, args[0])
+    elif len(args) == 2:
+        if not type(args[0]) in (float, int) or not type(args[1]) in (float, int): luauberror(f"math.random() takes numbers, not {type(args[0]).__name__} and {type(args[1]).__name__}")
+        return random.randint(args[0], args[1])
+    else:
+        luauberror("math.random() takes only 0, 1 or 2 arguments")
+
+
+def gver (*args): return version
+
+def evaluate (node, env):
+    try:
+        if isinstance(node, (str, int, float, list, dict, bool)):
+            return node
+
+        result = None
+        if isinstance(node, string):
+            result = node.value
+        elif isinstance(node, number):
+            if "." in node.value:
+                result = float(node.value)
+            else:
+                result = int(node.value)
+        elif isinstance(node, boolean):
+            result = (node.value == "true")
+        elif isinstance(node, nil):
+            result = None
+        elif isinstance(node, set):
+            result = {}
+
+            for element in node.contents:
+                result[evaluate(element[0], env)] = evaluate(element[1], env)
+        elif isinstance(node, varieable):
+            result = env.getvar(node.name)
+
+            if isinstance(result, empty):
+                luauberror(f"{node.name} not defined")
+
+        elif isinstance(node, Uexpression):
+            if node.operator == "#":
+                try:
+                    result = len(evaluate(node.operand, env))
+                except TypeError:
+                    luauberror(f"Invalid operand for unary '#' operator (got {type(node.operand).__name__})")
+            if node.operator == "not":
+                result = not istruthy(evaluate(node.operand, env))
+            elif node.operator == "-":
+                if isinstance(node.operand, boolean):
+                    result = not evaluate(node.operand, env)
+                elif isinstance(node.operand, number):
+                    result = -evaluate(node.operand, env)
+                else:
+                    luauberror(f"Invalid operand for unary '-' operator (got {type(node.operand).__name__})")
+
+        elif isinstance(node, Bexpression):
+            if node.operator == "^":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if type(l) in (int, float) and type(r) in (int, float):
+                    luauberror(f"Invalid operands for binary '^' operator (got {type(l).__name__} ^ {type(r).__name__})")
+
+                result = l ** r
+            elif node.operator == "-":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if type(l) in (int, float) and type(r) in (int, float):
+                    luauberror(f"Invalid operands for binary '-' operator (got {type(l).__name__} - {type(r).__name__})")
+
+                result = l - r
+            elif node.operator == "*":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if type(l) in (int, float) and type(r) in (int, float):
+                    luauberror(f"Invalid operands for binary '*' operator (got {type(l).__name__} * {type(r).__name__})")
+
+                result = l * r
+            elif node.operator == "/":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if type(l) in (int, float) and type(r) in (int, float):
+                    luauberror(f"Invalid operands for binary '/' operator (got {type(l).__name__} / {type(r).__name__})")
+
+                if r == 0:
+                    luauberror(f"Attempted to divide by 0")
+
+                result = l / r
+            elif node.operator == "//":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if type(l) in (int, float) and type(r) in (int, float):
+                    luauberror(f"Invalid operands for binary '//' operator (got {type(l).__name__} // {type(r).__name__})")
+
+                if r == 0:
+                    luauberror(f"Attempted to divide by 0")
+
+                result = l // r
+            elif node.operator == "%":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if type(l) in (int, float) and type(r) in (int, float):
+                    luauberror(f"Invalid operands for binary '%' operator (got {type(l).__name__} % {type(r).__name__})")
+
+                if r == 0:
+                    luauberror(f"Attempted to take modulo (%) by 0")
+
+                result = l % r
+            elif node.operator == "+":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if (type(l) == str and type(r) == str) or (type(l) in (int, float) and type(r) in (int, float)):
+                    luauberror(f"Invalid operands for binary '+' operator (got {type(l).__name__} + {type(r).__name__})\n\033[90mNOTE: Luau:B autocorrects '..' to '+' in the parser. String + string is perfectly legal.")
+
+                result = l + r
+            elif node.operator == "or":
+                l = evaluate(node.left, env)
+                if istruthy(l):
+                    result = l
+                else:
+                    r = evaluate(node.right, env)
+                    result = r
+            elif node.operator == "and":
+                l = evaluate(node.left, env)
+                if istruthy(l):
+                    r = evaluate(node.right, env)
+                    result = r
+                else:
+                    result = l
+
+        elif isinstance(node, IFexpression):
+            condition = evaluate(node.condition, env)
+
+            if istruthy(condition):
+                result = evaluate(node.iftrue, env)
+            else:
+                result = evaluate(node.iffalse, env)
+
+        elif isinstance(node, indexaccess):
+            obj, index = evaluate(node.object, env), evaluate(node.index, env)
+
+            if isinstance(obj, (int, float, str, bool)):
+                luauberror(f"Invalid object for index access (got {type(obj).__name__})")
+
+
+            result = obj.getchild(index)
+
+        elif isinstance(node, memberaccess):
+            obj, child = evaluate(node.object, env), evaluate(node.child, env)
+
+            if isinstance(obj, (int, float, str)):
+                luauberror(f"Invalid object for member access (got {type(obj).__name__})")
+
+            result = obj.getchild(child)
+
+        elif isinstance(node, ASTfunctioncall):
+            funct = evaluate(node.function, env)
+            args = [evaluate(arg, env) for arg in node.args]
+
+            if isinstance(funct, function):
+                pass #temporary
+            elif callable(funct):
+                result = funct(*args)
+            else:
+                luauberror(f"{type(funct).__name__} is not callable")
+
+        if verbose: print(f"\033[90mevaluated {node} as {result}\033[0m")
+        return result
+    except RUNTIMEEXCEPTION as e:
+        print(*e.args)
+        sys.exit(1)
+
 
 class nodetype: pass
 class number (nodetype):
@@ -507,11 +916,11 @@ class Uexpression (nodetype):
 class varieable (nodetype):
     def __init__ (self, name):
         self.name = name
-class functioncall (nodetype):
+class ASTfunctioncall (nodetype):
     def __init__ (self, name, args):
         self.function = name
         self.args = args
-class function (nodetype):
+class ASTfunction (nodetype):
     def __init__ (self, args, body):
         self.args = args
         self.body = body
@@ -609,7 +1018,7 @@ def visualiseAST (nodes):
                         self([n], selfdepth+1)
                 if isinstance(node, varieable):
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} name: '{node.name}'\n"
-                if isinstance(node, functioncall):
+                if isinstance(node, ASTfunctioncall):
                     fun = node.function
                     if isinstance(node.function, (nodetype, list)): fun = f"{type(node.function).__name__}"
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} function: '{fun}'\n"
@@ -653,7 +1062,7 @@ def visualiseAST (nodes):
                     if isinstance(node.iffalse, (nodetype, list)): ifs = f"{type(node.iffalse).__name__}"
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[2]}{treesymbol[1]} iffalse: '{ifs}'\n"
                     self([node.iffalse], selfdepth+1)
-                if isinstance(node, function):
+                if isinstance(node, ASTfunction):
                     args = node.args
                     if isinstance(node.args, (nodetype, list)): args = f"{type(node.args).__name__}"
                     result += "   " + (treesymbol[3]*(selfdepth-1)) + f"{treesymbol[0]}{treesymbol[1]} arguments: '{args}'\n"
@@ -742,7 +1151,7 @@ def visualiseAST (nodes):
 def parser (tokens, where=0, mainparser=False):
     result = [] # fun fact: this is called AST (abstract syntax tree)
 
-    if len(tokens) == 0:
+    if tokens is None or len(tokens) == 0:
         print(f"\033[33mWARNING:\033[0m Parser returned (and recieved) nothing/empty list\n\033[90m{script}\033[0m")
         return
 
@@ -941,7 +1350,7 @@ def parser (tokens, where=0, mainparser=False):
                     print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the function\n\033[90m{script}, line {tokenline}\033[0m")
                     sys.exit(1)
 
-                treturn = function(arguments, body), where+x+1
+                treturn = ASTfunction(arguments, body), where+x+1
 
             elif token[:2] == ["keyword", "if"]:
                 condition, nw = parseexpression(tokens, where+1)
@@ -1038,7 +1447,7 @@ def parser (tokens, where=0, mainparser=False):
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')' to close function call\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
 
-                        node, nw = functioncall(node, args), where+x+y+1
+                        node, nw = ASTfunctioncall(node, args), where+x+y+1
                         x = nw - where
                         continue
 
@@ -1078,7 +1487,7 @@ def parser (tokens, where=0, mainparser=False):
                                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')' to close method call (function calls in the form of 'object:dosomething(...)')\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                                 sys.exit(1)
 
-                            node, nw = functioncall(memberaccess(node, action), [node, *args]), where+x+y+1
+                            node, nw = ASTfunctioncall(memberaccess(node, action), [evaluate(node), *args]), where+x+y+1
                             x = nw - where
                             continue
                         else:
@@ -1154,7 +1563,6 @@ def parser (tokens, where=0, mainparser=False):
         token = tokens[where]
         tokentype, tokenvalue, tokenline = token[0], token[1], token[2]
         treturn = (None, None)
-        print(token)
 
         if len(tokens) > where+3 and token[:2] == ["keyword", "local"] and tokens[where+1][:2] == ["keyword", "function"] and tokens[where+3][:2] == ["symbol", "("]:
             name = tokens[where+2][1]
@@ -1213,7 +1621,7 @@ def parser (tokens, where=0, mainparser=False):
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the function\n\033[90m{script}, line {linenumber}\033[0m")
                 sys.exit(1)
 
-            treturn = assignment("local", [varieable(name)], [function(arguments, body)]), where+x+1
+            treturn = assignment("local", [varieable(name)], [ASTfunction(arguments, body)]), where+x+1
 
         elif token[:2] == ["keyword", "local"]:
             x = 1
@@ -1734,7 +2142,7 @@ def parser (tokens, where=0, mainparser=False):
                         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')' to close function call\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                         sys.exit(1)
 
-                    node, nw = functioncall(node, args), where+x+y+1
+                    node, nw = ASTfunctioncall(node, args), where+x+y+1
                     x = nw - where
                     continue
 
@@ -1774,7 +2182,7 @@ def parser (tokens, where=0, mainparser=False):
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected ')' to close method call (function calls in the form of 'object:dosomething(...)')\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
 
-                        node, nw = functioncall(memberaccess(node, action), [node, *args]), where+x+y+1
+                        node, nw = ASTfunctioncall(memberaccess(node, action), [evaluate(node), *args]), where+x+y+1
                         x = nw - where
                         continue
                     else:
@@ -1783,7 +2191,7 @@ def parser (tokens, where=0, mainparser=False):
 
                 break
 
-            if not isinstance(node, (RETURN, IFstatement, functioncall, assignment, BREAK, CONTINUE, WHILE, REPEAT, FORNUM, FOREACH)): #thisexistssoicanctrl+fhere -- statementallowlist
+            if not isinstance(node, (RETURN, IFstatement, ASTfunctioncall, assignment, BREAK, CONTINUE, WHILE, REPEAT, FORNUM, FOREACH)): #thisexistssoicanctrl+fhere -- statementallowlist
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected statement, got expression\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                 sys.exit(1)
 
@@ -1794,7 +2202,7 @@ def parser (tokens, where=0, mainparser=False):
             else:
                 return node, where
 
-        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as statement)\n\033[90m{script}, line {tokenline}\033[0m")
+        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nUnknown token type '{tokentype}' value '{tokenvalue}' (parsing as statement)\n\033[90m{script}\033[0m")
         sys.exit(1)
 
     if len(result) == 0:
@@ -1802,10 +2210,81 @@ def parser (tokens, where=0, mainparser=False):
         return
     return result, where
 
-# RUNTIME STARTS HERE
+
+
+
 
 tokens = lexer()
-nodes = parser(tokens, 0, True)[0]
-if verbose == True: print(f"\n\033[1mPARSER NODES:\033[0m\n\n{visualiseAST(nodes)}")
+nodes = parser(tokens, 0, True)
+if nodes is None: sys.exit(0)
+else: nodes = nodes[0]
 
-# do the runtime bs here
+if verbose == True: print(f"\n\033[1mPARSER NODES:\033[0m\n\n{visualiseAST(nodes)}\n")
+
+
+def execute (nodes, env, exitonerror=True):
+    try:
+        for node in nodes:
+            if isinstance(node, assignment):
+                for i, v in enumerate(node.left):
+                    if not len(node.right) > i:
+                        if type(v) == varieable:
+                            env.setvar(v.name, None, (node.type == "local"))
+                            continue
+                        elif type(v) in (indexaccess, memberaccess):
+                            if type(v) == indexaccess: evaluate(v.object, env).setchild(evaluate(v.index, env), None, (node.type == "local"))
+                            else: evaluate(v.object, env).setchild(v.child, None, (node.type == "local"))
+                            continue
+                        else:
+                            luauberror(f"Invalid left side for assignment (expected variable, memberaccess or indexaccess, got {type(v).__name__})")
+
+                    if type(v) == varieable:
+                        env.setvar(v.name, evaluate(node.right[i], env), (node.type == "local"))
+                    elif type(v) in (indexaccess, memberaccess):
+                        if type(v) == indexaccess: evaluate(v.object, env).setchild(evaluate(v.index, env), evaluate(node.right[i], env), (node.type == "local"))
+                        else: evaluate(v.object, env).setchild(v.child, evaluate(node.right[i], env), (node.type == "local"))
+                    else:
+                        luauberror(f"Invalid left side for assignment (expected variable, memberaccess or indexaccess, got {type(v).__name__})")
+                        sys.exit(1)
+
+            if isinstance(node, ASTfunctioncall):
+                funct = evaluate(node.function, env)
+                args = [evaluate(arg, env) for arg in node.args]
+
+                if isinstance(funct, function):
+                    pass #temporary
+                elif callable(funct):
+                    funct(*args)
+                else:
+                    luauberror(f"{type(funct).__name__} is not callable")
+
+            if isinstance(node, IFstatement):
+                condition = evaluate(node.condition, env)
+
+                if istruthy(condition):
+                    ienv = ENV(env)
+                    execute(node.body, ienv)
+                else:
+                    eenv = ENV(env)
+                    execute(node.ifnot, eenv)
+    except RUNTIMEEXCEPTION as e:
+        print(*e.args)
+        sys.exit(1)
+
+globalenv = ENV()
+gvars = {"root": DataModel(), "print": luaubprint, "warn": luaubwarn, "error": luauberror, "script": me, "wait": wait,
+    "math": table({"e": math.e, "pi": math.pi, "huge": math.inf, "inf": math.inf, "floor": mfloor, "ceil": mceil, "abs": mabs, "sin": sin, "sinh": sinh, "cos": cos, "cosh": cosh, "tan": tan, "tanh": tanh, "asin": asin, "acos": acos, "atan": atan, "round": mround, "sqrt": sqrt, "random": rand, "pow": mpow, "rad": rad, "deg": deg, "fmod": fmod, "modf": modf, "nan": math.nan, "phi": (1+math.sqrt(5))/2, "tau": math.pi*2, "sqrt2": sqrt(2)}),
+    "version": gver}
+globalenv.setvar("root", gvars["root"])
+globalenv.setvar("game", gvars["root"])
+globalenv.setvar("print", gvars["print"])
+globalenv.setvar("warn", gvars["warn"])
+globalenv.setvar("error", gvars["error"])
+globalenv.setvar("script", gvars["script"])
+globalenv.setvar("wait", gvars["wait"])
+globalenv.setvar("math", gvars["math"])
+globalenv.setvar("version", gvars["version"])
+globalenv.setvar("_VERSION", version)
+
+
+execute(nodes, globalenv)

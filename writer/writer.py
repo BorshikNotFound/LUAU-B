@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+#
 # FUN FACT:
 # .shik stands for Sorshik Horshik Iorshik Korshik (probably)
 

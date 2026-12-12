@@ -349,92 +349,83 @@ def lexer ():
                     tcontinue = check(valuetype, token)
 
             if tcontinue: continue
-        if char in [str(n) for n in range(10)] and not escaped:
-            candidate, includesexb = "", False
-            for l in range(len(contents) - x):
-                if not contents[x+l].lower() in ([str(n) for n in range(10)] + ["e", "x", "b", "-"]):
-                    if "x" in candidate and contents[x+l].upper() in ([str(n) for n in range(10)] + ["A", "B", "C", "D", "E", "F"]):
-                        candidate += contents[x+l].upper()
-                        continue
-                    break
-                if contents[x+l] in ["e", "x", "b"]:
-                    if includesexb == True:
+        if char in "01234567890" and not escaped:
+            candidate, includesexb, includesdot = "", False, False
+            y = 0
+            while len(contents) > x+y:
+                if contents[x+y] in ["e", "b", "x"]:
+                    if includesexb:
                         break
-                    else:
-                        includesexb = True
-
-                candidate += contents[x+l]
-
-            if not includesexb:
-                if "-" in candidate:
-                    args = candidate.split("-")
-
-                    result.append(["number", args[0], getline(x)])
-                    x += len(args[0])
-                    last = args[0][-1]
-                    lastescaped = False
-                    continue
+                    includesexb = True
+                    includesdot = False
+                    candidate += contents[x+y]
+                    y += 1
+                elif contents[x+y] == ".":
+                    if includesdot:
+                        break
+                    includesdot = True
+                    candidate += "."
+                    y += 1
+                elif contents[x+y] == "-" and contents[x+y-1] == "e":
+                    candidate += "-"
+                    y += 1
+                elif contents[x+y].upper() in "01234567890ABCDEF":
+                    candidate += contents[x+y].upper()
+                    y += 1
                 else:
-                    result.append(["number", candidate, getline(x)])
-                    x += len(candidate)
-                    last = candidate[-1]
-                    lastescaped = False
-                    continue
-            else:
+                    break
+
+            if includesexb:
                 if "e" in candidate:
-                    candidate = candidate.lower()
-                    args = candidate.split("e")
-                    if len(args) != 2 or args[1] == "":
-                        print(f"\033[1;31mFATAL:\033[0m Invalid scientific notation format\nExample of the correct format: 12e4\n\033[90m{script}, line {getline(x)}\033[0m")
-                        sys.exit(1)
+                    m, e = candidate.split("e")
+
                     try:
-                        num = str(float(args[0]) * (10 ** int(args[1])))
-                    except:
-                        print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} to scientific notation.\n\033[90m{script}, line {getline(x)}\033[0m")
+                        num = str(float(m) * (10 ** float(e)))
+                    except ValueError:
+                        print(f"\033[1;31mFATAL:\033[0m Failed to convert '{candidate}' to scientific notation\n\033[90m{script}, line {getline(x)}\033[0m")
                         sys.exit(1)
 
                     result.append(["number", num, getline(x)])
-                    x += len(candidate)
-                    last = args[1][-1]
+                    last = candidate[-1]
+                    x += y - 1
                     lastescaped = False
-                    continue
-
-                if len(candidate) > 2:
-                    if candidate[0] + candidate[1].lower() == "0x":
-                        num = 0
-
-                        try:
-                            num = str(int(candidate, 16))
-                        except ValueError:
-                            print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 16 (Hexadecimals)\n\033[90m{script}, line {getline(x)}\033[0m")
-                            sys.exit(1)
-
-                        result.append(["number", num, getline(x)])
-                        x += len(candidate)
-                        last = candidate[-1]
-                        lastescaped = False
-                        continue
-                    if candidate[0] + candidate[1].lower() == "0b":
-                        num = 0
-
-                        try:
-                            num = str(int(candidate, 2))
-                        except ValueError:
-                            print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 2 (Binary)\n\033[90m{script}, line {getline(x)}\033[0m")
-                            sys.exit(1)
-
-                        result.append(["number", num, getline(x)])
-                        x += len(candidate)
-                        last = candidate[-1]
-                        lastescaped = False
-                        continue
-                else:
-                    if "b" in candidate:
+                elif "b" in candidate:
+                    if "." in candidate:
                         print(f"\033[1;31mFATAL:\033[0m Invalid binary format\nExample of the correct format: 0b11010\n\033[90m{script}, line {getline(x)}\033[0m")
                         sys.exit(1)
-                    if "x" in candidate:
+                    binary = candidate.split("b")[1]
+
+                    try:
+                        num = int(binary, 2)
+                    except ValueError:
+                        print("\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 2 (Binary)\n\033[90m{script}, line {getline(x)}\033[0m")
+                        sys.exit(1)
+
+                    result.append(["number", num, getline(x)])
+                    last = candidate[-1]
+                    x += y - 1
+                    lastescaped = False
+                elif "x" in candidate:
+                    if "." in candidate:
                         print(f"\033[1;31mFATAL:\033[0m Invalid base 16 format\nExample of the correct format: 0xA911\n\033[90m{script}, line {getline(x)}\033[0m")
                         sys.exit(1)
+                    hexadecimals = candidate.split("x")[1]
+
+                    try:
+                        num = int(hexadecimals, 16)
+                    except ValueError:
+                        print(f"\033[1;31mFATAL:\033[0m Failed to convert {candidate} into Base 16 (Hexadecimals)\n\033[90m{script}, line {getline(x)}\033[0m")
+                        sys.exit(1)
+
+                    result.append(["number", num, getline(x)])
+                    last = candidate[-1]
+                    x += y - 1
+                    lastescaped = False
+            else:
+                result.append(["number", candidate, getline(x)])
+                last = candidate[-1]
+                x += y - 1
+                lastescaped = False
 
         if char in list(streeeng.ascii_letters) + ["_"] and not escaped:
             identifier = ""
@@ -488,10 +479,13 @@ def lexer ():
     if verbose == True: print(f"\033[1mLEXER TOKENS:\033[0m\n\n{result}")
     return result
 
+class RUNTIMEEXCEPTION (Exception): pass
 def luauberror (*args): raise RUNTIMEEXCEPTION("\033[1;31mFATAL:\033[0m", *args, f"\n\033[90m{script}\033[0m")
 
+class BREAKsignal (Exception): pass
+class CONTINUEsignal (Exception): pass
+
 class empty: pass
-class RUNTIMEEXCEPTION (Exception): pass
 class RUNTIMEOBJECT:
     def __init__ (self, name=None, parent=None):
         self.uniqueid = uuid.uuid4().hex
@@ -1279,23 +1273,13 @@ def parser (tokens, where=0, mainparser=False):
 
             treturn = (None, None)
             if tokentype == "string":
-                if len(tokens) > where+2:
-                    if tokens[where+1][1] in ["..", "+"] and tokens[where+1][0] == "operator":
-                        right, nw = parseexpression(tokens, where+2)
-                        return Bexpression(string(tokenvalue), "+", right), nw
                 treturn = string(tokenvalue), where+1
             elif tokentype == "bool":
                 treturn = boolean(tokenvalue), where+1
             elif tokentype == "nil":
                 treturn = nil(), where+1
             elif tokentype == "number":
-                num = tokenvalue
-                add = 1
-                if len(tokens) > where + 2:
-                    if tokens[where+1] == ["symbol", "."] and tokens[where+2][0] == "number":
-                        num = f"{num}.{tokens[where+2][1]}"
-                        add = 3
-                treturn = number(num), where + add
+                treturn = number(str(tokenvalue)), where+1
             elif tokentype == "identifier":
                 treturn = varieable(tokenvalue), where+1
 
@@ -2330,7 +2314,6 @@ def parser (tokens, where=0, mainparser=False):
 
 
 
-
 tokens = lexer()
 nodes = parser(tokens, 0, True)
 if nodes is None: sys.exit(0)
@@ -2388,10 +2371,22 @@ def execute (nodes, env, exitonerror=True):
         print(*e.args)
         sys.exit(1)
 
+def pcall ():
+    try:
+        pass
+    except RUNTIMEEXCEPTION as e:
+        pass
+
+def xpcall ():
+    try:
+        pass
+    except RUNTIMEEXCEPTION as e:
+        pass
+
 globalenv = ENV()
 gvars = {"root": DataModel(), "print": luaubprint, "warn": luaubwarn, "error": luauberror, "script": me, "wait": wait,
     "math": table({"e": math.e, "pi": math.pi, "huge": math.inf, "inf": math.inf, "floor": mfloor, "ceil": mceil, "abs": mabs, "sin": sin, "sinh": sinh, "cos": cos, "cosh": cosh, "tan": tan, "tanh": tanh, "asin": asin, "acos": acos, "atan": atan, "round": mround, "sqrt": sqrt, "random": rand, "pow": mpow, "rad": rad, "deg": deg, "fmod": fmod, "modf": modf, "nan": math.nan, "phi": (1+math.sqrt(5))/2, "tau": math.pi*2, "sqrt2": sqrt(2), "isnan": isnan, "isinf": isinf, "ishuge": isinf, "isfinite": isfinite, "min": mmin, "max": mmax, "clamp": clamp, "exp": mexp, "log": mlog, "log10": mlog10, "frexp": mfrexp, "ldexp": mldexp, "lerp": mlerp, "larp": mlerp, "noise": mnoise, "map": mmap, "randomseed": mrandseed}),
-    "version": gver}
+    "version": gver, "pcall": pcall, "xpcall": xpcall}
 globalenv.setvar("root", gvars["root"])
 globalenv.setvar("game", gvars["root"])
 globalenv.setvar("print", gvars["print"])
@@ -2401,6 +2396,9 @@ globalenv.setvar("script", gvars["script"])
 globalenv.setvar("wait", gvars["wait"])
 globalenv.setvar("math", gvars["math"])
 globalenv.setvar("version", gvars["version"])
+globalenv.setvar("pcall", gvars["pcall"])
+globalenv.setvar("ypcall", gvars["pcall"])
+globalenv.setvar("xpcall", gvars["xpcall"])
 globalenv.setvar("_VERSION", version)
 
 

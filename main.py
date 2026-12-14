@@ -37,7 +37,7 @@ if sys.argv[1] == "--help" or sys.argv[1] == "/?":
 if sys.argv[1] == "--version":
     print(version)
     sys.exit(0)
-if not os.path.isfile(script) and sys.argv[1] != "-r":
+if not os.path.isfile(script) and not sys.argv[1] in ("-r", "-rv", "-vr"):
     print("\033[1;31mFATAL:\033[0m Invalid script path")
     sys.exit(1)
 
@@ -60,7 +60,7 @@ else:
             x += 1
 
         contents = rcontents
-        script = "<Luau:B -r>"
+        script = "<stdin>"
     else:
         print(f"\033[1;31mFATAL:\033[0m expected one string after -r")
         sys.exit(1)
@@ -205,6 +205,14 @@ def lexer ():
 
         tcontinue = False
         if char == "/" and not escaped:
+            if x+2 < len(contents):
+                if contents[x+1] == "/" and contents[x+2] == "=":
+                    result.append(["operator", "//=", getline(x)])
+                    x += 3
+                    lastescaped = False
+                    last = "/"
+                    continue
+        if char == "/" and not escaped:
             if x + 1 < len(contents):
                 if contents[x+1] == "/":
                     result.append(["operator", "//", getline(x)])
@@ -212,7 +220,7 @@ def lexer ():
                     lastescaped = False
                     last = "/"
                     continue
-        for check in ["=", "<", ">", "+", "-", "/", "*"]:
+        for check in ["=", "<", ">", "+", "-", "/", "*", "^", "%"]:
             if char == check and not escaped:
                 if x + 1 < len(contents):
                     if contents[x+1] == "=":
@@ -479,19 +487,39 @@ def lexer ():
     if verbose == True: print(f"\033[1mLEXER TOKENS:\033[0m\n\n{result}")
     return result
 
+def printable (arg):
+    result = ""
+    if arg == None or type(arg).__name__ == "empty":
+        result = "nil"
+    elif arg is True:
+        result = "true"
+    elif arg is False:
+        result = "false"
+    elif type(arg) == tuple:
+        result = ", ".join([printable(a) for a in arg])
+    elif type(arg).__name__ == "table":
+        toappend = "{"
+        for name, child in arg.children.items():
+            toappend += f"\n\t[{printable(name)}] = {printable(child)}"
+        result = toappend + "\n}"
+    else:
+        result = str(arg)
+    return result
+
 class RUNTIMEEXCEPTION (Exception): pass
-def luauberror (*args): raise RUNTIMEEXCEPTION("\033[1;31mFATAL:\033[0m", *args, f"\n\033[90m{script}\033[0m")
+def luauberror (*args): raise RUNTIMEEXCEPTION("\033[1;31mFATAL:\033[0m", " ".join([printable(arg) for arg in [*args]]), f"\n\033[90m{script}\033[0m")
 
 class BREAKsignal (Exception): pass
 class CONTINUEsignal (Exception): pass
 
 class empty: pass
 class RUNTIMEOBJECT:
-    def __init__ (self, name=None, parent=None):
+    def __init__ (self, name=None, parent=None, metatable=None):
         self.uniqueid = uuid.uuid4().hex
         self.parent = parent
         self.name = name
         self.children = {"IsA": self.IsA, "Destroy": self.Destroy, "Remove": self.Destroy, "Class": type(self).__name__, "UniqueId": self.uniqueid, "Parent": self.parent, "Name": self.name}
+        self.metatable = metatable or {}
         self.destroyed = False
 
     def IsA (*args):
@@ -508,7 +536,7 @@ class RUNTIMEOBJECT:
 
             return self.children[child]
         except KeyError:
-            luauberror(f"'...{self.name}.{child}' does not exist")
+            luauberror(f"'...{self.name}[\"{child}\"]' does not exist")
 
     def setchild (self, child, value):
         self.children[child] = value
@@ -519,6 +547,9 @@ class RUNTIMEOBJECT:
 
         self.destroyed = True
         del self
+
+    def update (self):
+        self.children["Name"] = self.name
 
 class function:
     def __init__ (self, args, body, env):
@@ -597,13 +628,19 @@ class ENV:
 
 def istruthy (value): return value is not False and value is not None
 
-def luaubprint (*args): print(*args)
-def luaubwarn (*args): print("\033[33mWARNING:\033[0m", *args, f"\n\033[90m{script}\033[0m")
+def luaubprint (*args): print(" ".join([printable(arg) for arg in [*args]]))
+def luaubwarn (*args): print("\033[33mWARNING:\033[0m ", " ".join([printable(arg) for arg in [*args]]), f" \n\033[90m{script}\033[0m")
 
 def wait (*args):
     if len(args) != 1: luauberror("wait() (or task.wait()) takes only one argument")
     if not type(args[0]) in (float, int): luauberror(f"wait() (or task.wait()) takes numbers, not {type(args[0]).__name__}")
     time.sleep(args[0])
+
+def getmetatable (*args):
+    pass
+
+def setmetatable (*args):
+    pass
 
 rng = random.Random()
 def deg (*args):
@@ -718,13 +755,13 @@ def rand (*args):
         luauberror("math.random() takes only 0, 1 or 2 arguments")
 def isnan (*args):
     if len(args) != 1: luauberror("math.isnan() takes only one argument")
-    return (args[0] == math.nan)
+    return math.isnan(args[0])
 def isinf (*args):
     if len(args) != 1: luauberror("math.isinf() (or math.ishuge()) takes only one argument")
-    return (args[0] == math.inf)
+    return math.isinf(args[0])
 def isfinite (*args):
     if len(args) != 1: luauberror("math.isfinite() takes only one argument")
-    return (args[0] != math.inf)
+    return not math.isinf(args[0])
 def mmin (*args):
     for arg in args:
         if not type(arg) in (int, float):
@@ -836,7 +873,7 @@ def mrandseed(*args):
 
 def gver (*args): return version
 
-def evaluate (node, env):
+def evaluate (node, env):#__evaluate <-- this exists so i can CTRL+F here
     try:
         if isinstance(node, (str, int, float, list, dict, bool)):
             return node
@@ -858,18 +895,19 @@ def evaluate (node, env):
 
             for element in node.contents:
                 result[evaluate(element[0], env)] = evaluate(element[1], env)
+                print(result)
+
+            result = table(result)
         elif isinstance(node, varieable):
             result = env.getvar(node.name)
 
-            if isinstance(result, empty):
-                luauberror(f"{node.name} not defined")
-
+            if isinstance(result, empty): luauberror(f"{node.name} not defined")
         elif isinstance(node, Uexpression):
             if node.operator == "#":
                 try:
                     result = len(evaluate(node.operand, env))
                 except TypeError:
-                    luauberror(f"Invalid operand for unary '#' operator (got {type(node.operand).__name__})")
+                    luauberror(f"invalid operand for unary '#' operator (got {type(node.operand).__name__})")
             if node.operator == "not":
                 result = not istruthy(evaluate(node.operand, env))
             elif node.operator == "-":
@@ -877,61 +915,52 @@ def evaluate (node, env):
                     result = not evaluate(node.operand, env)
                 elif isinstance(node.operand, number):
                     result = -evaluate(node.operand, env)
-                else:
-                    luauberror(f"Invalid operand for unary '-' operator (got {type(node.operand).__name__})")
+                else: luauberror(f"Invalid operand for unary '-' operator (got {type(node.operand).__name__})")
 
         elif isinstance(node, Bexpression):
             if node.operator == "^":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float):
-                    luauberror(f"Invalid operands for binary '^' operator (got {type(l).__name__} ^ {type(r).__name__})")
+                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '^' operator (got {type(l).__name__} ^ {type(r).__name__})")
 
                 result = l ** r
             elif node.operator == "-":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float):
-                    luauberror(f"Invalid operands for binary '-' operator (got {type(l).__name__} - {type(r).__name__})")
+                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '-' operator (got {type(l).__name__} - {type(r).__name__})")
 
                 result = l - r
             elif node.operator == "*":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float):
-                    luauberror(f"Invalid operands for binary '*' operator (got {type(l).__name__} * {type(r).__name__})")
+                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '*' operator (got {type(l).__name__} * {type(r).__name__})")
 
                 result = l * r
             elif node.operator == "/":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float):
-                    luauberror(f"Invalid operands for binary '/' operator (got {type(l).__name__} / {type(r).__name__})")
+                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '/' operator (got {type(l).__name__} / {type(r).__name__})")
 
-                if r == 0:
-                    luauberror(f"Attempted to divide by 0")
+                if r == 0: luauberror(f"Attempted to divide by 0")
 
                 result = l / r
             elif node.operator == "//":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float):
-                    luauberror(f"Invalid operands for binary '//' operator (got {type(l).__name__} // {type(r).__name__})")
+                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '//' operator (got {type(l).__name__} // {type(r).__name__})")
 
-                if r == 0:
-                    luauberror(f"Attempted to divide by 0")
+                if r == 0: luauberror(f"Attempted to divide by 0")
 
                 result = l // r
             elif node.operator == "%":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float):
-                    luauberror(f"Invalid operands for binary '%' operator (got {type(l).__name__} % {type(r).__name__})")
+                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '%' operator (got {type(l).__name__} % {type(r).__name__})")
 
-                if r == 0:
-                    luauberror(f"Attempted to take modulo (%) by 0")
+                if r == 0: luauberror(f"Attempted to take modulo (%) by 0")
 
                 result = l % r
             elif node.operator == "+":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if (type(l) == str and type(r) == str) or (type(l) in (int, float) and type(r) in (int, float)):
-                    luauberror(f"Invalid operands for binary '+' operator (got {type(l).__name__} + {type(r).__name__})\n\033[90mNOTE: Luau:B autocorrects '..' to '+' in the parser. String + string is perfectly legal.")
+                if (type(l) == str and type(r) == str) or (type(l) in (int, float) and type(r) in (int, float)): luauberror(f"invalid operands for binary '+' operator (got {type(l).__name__} + {type(r).__name__})\n\033[90mNOTE: Luau:B autocorrects '..' to '+' in the parser. String + string is perfectly legal.")
 
-                result = l + r
+                if type(l) == str or type(r) == str: result = str(l) + str(r)
+                else: result = l + r
+
             elif node.operator == "or":
                 l = evaluate(node.left, env)
                 if istruthy(l):
@@ -958,17 +987,14 @@ def evaluate (node, env):
         elif isinstance(node, indexaccess):
             obj, index = evaluate(node.object, env), evaluate(node.index, env)
 
-            if isinstance(obj, (int, float, str, bool)):
-                luauberror(f"Invalid object for index access (got {type(obj).__name__})")
-
+            if isinstance(obj, (int, float, str, bool)): luauberror(f"invalid object for index access (got {type(obj).__name__})")
 
             result = obj.getchild(index)
 
         elif isinstance(node, memberaccess):
-            obj, child = evaluate(node.object, env), evaluate(node.child, env)
+            obj, child = evaluate(node.object, env), node.child
 
-            if isinstance(obj, (int, float, str)):
-                luauberror(f"Invalid object for member access (got {type(obj).__name__})")
+            if isinstance(obj, (int, float, str, bool)): luauberror(f"invalid object for member access (got {type(obj).__name__})")
 
             result = obj.getchild(child)
 
@@ -982,6 +1008,10 @@ def evaluate (node, env):
                 result = funct(*args)
             else:
                 luauberror(f"{type(funct).__name__} is not callable")
+
+        elif isinstance(node, ASTfunction):
+            fenv = ENV(env)
+            result = function(node.args, node.body, fenv)
 
         if verbose: print(f"\033[90mevaluated {node} as {result}\033[0m")
         return result
@@ -1599,13 +1629,13 @@ def parser (tokens, where=0, mainparser=False):
 
                 if primary: return node, nw
 
-                operatorlevels = [["or"], ["and"], ["==", "~=", "<", ">", "<=", ">="], ["+", "-"], ["*", "/", "//", "%"], ["^"]]
+                operatorlevels = [["+=", "-=", "*=", "/=", "//=", "^=", "%="], ["or"], ["and"], ["==", "~=", "<", ">", "<=", ">="], ["+", "-"], ["*", "/", "//", "%"], ["^"]]
                 operatorlevels.reverse()
 
                 x, expectingvalue = nw - where, False
                 toparse = [node]
                 while where+x < len(tokens):
-                    if tokens[where+x][0] in ["keyword", "operator"] and tokens[where+x][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", ".."]:
+                    if tokens[where+x][0] in ["keyword", "operator"] and tokens[where+x][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "..", "+=", "-=", "*=", "/=", "//=", "^=", "%=", "..="]:
                         if expectingvalue:
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a value, got an operator ({tokens[where+x][1]})\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                             sys.exit(1)
@@ -1639,6 +1669,7 @@ def parser (tokens, where=0, mainparser=False):
                         arg = toparse[x]
 
                         if arg == "..": arg = "+"
+                        if arg == "=..": arg = "+="
 
                         if isinstance(arg, str) and arg in level:
                             group = [toparse[x-1], arg, toparse[x+1]]
@@ -1719,7 +1750,7 @@ def parser (tokens, where=0, mainparser=False):
                 body.append(statement)
 
             if not len(tokens) > where+x:
-                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the function\n\033[90m{script}, line {linenumber}\033[0m")
+                print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected 'end' to close the function\n\033[90m{script}, line {tokenline}\033[0m")
                 sys.exit(1)
 
             treturn = assignment("local", [varieable(name)], [ASTfunction(arguments, body)]), where+x+1
@@ -2292,7 +2323,66 @@ def parser (tokens, where=0, mainparser=False):
 
                 break
 
-            if not isinstance(node, (RETURN, IFstatement, ASTfunctioncall, assignment, BREAK, CONTINUE, WHILE, REPEAT, FORNUM, FOREACH)): #thisexistssoicanctrl+fhere -- statementallowlist
+            operatorlevels = [["+=", "-=", "*=", "/=", "//=", "^=", "%="], ["or"], ["and"], ["==", "~=", "<", ">", "<=", ">="], ["+", "-"], ["*", "/", "//", "%"], ["^"]]
+            operatorlevels.reverse()
+
+            x, expectingvalue = nw - where, False
+            toparse = [node]
+            while where+x < len(tokens):
+                if tokens[where+x][0] in ["keyword", "operator"] and tokens[where+x][1] in ["or", "and", "==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "..", "+=", "-=", "*=", "/=", "//=", "^=", "%=", "..="]:
+                    if expectingvalue:
+                        print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected a value, got an operator ({tokens[where+x][1]})\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
+                        sys.exit(1)
+
+                    expectingvalue = True
+                    toparse.append(tokens[where+x][1])
+                    x += 1
+                    continue
+
+                if not expectingvalue:
+                    break
+
+                value, nw = parseexpression(tokens, where+x)
+                x = nw - where
+                toparse.append(value)
+                expectingvalue = False
+            if x == 0:
+                return treturn
+
+            x = len(toparse)-2
+            while x > 0:
+                arg = toparse[x]
+
+                if isinstance(arg, str) and arg == "^":
+                    group = [toparse[x-1], arg, toparse[x+1]]
+                    toparse[x-1:x+2] = [group]
+                x -= 1
+            for level in operatorlevels[1:]:
+                x = 1
+                while x < len(toparse) - 1:
+                    arg = toparse[x]
+
+                    if arg == "..": arg = "+"
+                    if arg == "=..": arg = "+="
+
+                    if isinstance(arg, str) and arg in level:
+                        group = [toparse[x-1], arg, toparse[x+1]]
+                        toparse[x-1:x+2] = [group]
+                    else:
+                        x += 2
+
+            def forexpressioningrouplist (grouplist):
+                if isinstance(grouplist, list):
+                    if len(grouplist) == 1:
+                        return forexpressioningrouplist(grouplist[0])
+                    elif len(grouplist) == 3:
+                        return Bexpression(forexpressioningrouplist(grouplist[0]), grouplist[1], forexpressioningrouplist(grouplist[2]))
+                else:
+                    return grouplist
+
+            node, where = forexpressioningrouplist(toparse), nw
+
+            if not isinstance(node, (RETURN, IFstatement, ASTfunctioncall, assignment, BREAK, CONTINUE, WHILE, REPEAT, FORNUM, FOREACH)) and not (isinstance(node, Bexpression) and node.operator in ["+=", "-=", "*=", "/=", "//=", "^=", "%="]):
                 print(f"\033[1;31mFATAL:\033[0m Syntax Error\nExpected statement, got expression\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
                 sys.exit(1)
 
@@ -2332,8 +2422,10 @@ def execute (nodes, env, exitonerror=True):
                             env.setvar(v.name, None, (node.type == "local"))
                             continue
                         elif type(v) in (indexaccess, memberaccess):
-                            if type(v) == indexaccess: evaluate(v.object, env).setchild(evaluate(v.index, env), None, (node.type == "local"))
-                            else: evaluate(v.object, env).setchild(v.child, None, (node.type == "local"))
+                            obj = evaluate(v.object, env)
+                            if type(v) == indexaccess: obj.setchild(evaluate(v.index, env), None)
+                            else: obj.setchild(v.child, None)
+                            obj.update()
                             continue
                         else:
                             luauberror(f"Invalid left side for assignment (expected variable, memberaccess or indexaccess, got {type(v).__name__})")
@@ -2341,18 +2433,280 @@ def execute (nodes, env, exitonerror=True):
                     if type(v) == varieable:
                         env.setvar(v.name, evaluate(node.right[i], env), (node.type == "local"))
                     elif type(v) in (indexaccess, memberaccess):
-                        if type(v) == indexaccess: evaluate(v.object, env).setchild(evaluate(v.index, env), evaluate(node.right[i], env), (node.type == "local"))
-                        else: evaluate(v.object, env).setchild(v.child, evaluate(node.right[i], env), (node.type == "local"))
+                        obj = evaluate(v.object, env)
+                        if not isinstance(obj, RUNTIMEOBJECT): luauberror(f"invalid object for member access (got {type(obj).__name__})")
+                        if type(v) == indexaccess: obj.setchild(evaluate(v.index, env), evaluate(node.right[i], env))
+                        else: obj.setchild(v.child, evaluate(node.right[i], env))
+                        obj.update()
                     else:
-                        luauberror(f"Invalid left side for assignment (expected variable, memberaccess or indexaccess, got {type(v).__name__})")
-                        sys.exit(1)
+                        luauberror(f"Invalid left side for assignment (expected variable, memberaccess or indexaccess, got {type(v).__name__}")
 
+            if isinstance(node, Bexpression):
+                right = evaluate(node.right, env)
+                if node.operator == "+=":
+                    if type(node.left) == varieable:
+                        left = evaluate(node.left, env)
+
+                        got = None
+                        if type(left) == table:
+                            pass #METATABLE HANDLING GOES HERE
+                        else:
+                            if type(left) == str or type(right) == str: got = str(left) + str(right)
+                            elif type(left) in (float, int): got = left + right
+
+                        env.setvar(node.left.name, got, False)
+                    elif type(node.left) in (memberaccess, indexaccess):
+                        who = node.left.child if type(node.left) == memberaccess else evaluate(node.left.index, env)
+
+                        obj = evaluate(node.left.object, env)
+                        val = obj.getchild(who)
+
+                        got = None
+                        if type(val) == table:
+                            pass # metatables are pissing me off... im the original                                     starwalker
+                        else:
+                            if type(val) == str or type(right) == str: got = str(val) + str(right)
+                            elif type(val) in (float, int): got = val + right
+
+                        obj.setchild(who, got)
+                        obj.update()
+                elif node.operator == "-=":
+                    if type(node.left) == varieable:
+                        left = evaluate(node.left, env)
+
+                        got = None
+                        if type(left) == table:
+                            pass
+                        else:
+                             got = left - right
+
+                        env.setvar(node.left.name, got, False)
+                    elif type(node.left) in (memberaccess, indexaccess):
+                        who = node.left.child if type(node.left) == memberaccess else evaluate(node.left.index, env)
+
+                        obj = evaluate(node.left.object, env)
+                        val = obj.getchild(who)
+
+                        got = None
+                        if type(val) == table:
+                            pass
+                        else:
+                            got = val - right
+
+                        obj.setchild(who, got)
+                        obj.update()
+                elif node.operator == "*=":
+                    if type(node.left) == varieable:
+                        left = evaluate(node.left, env)
+
+                        got = None
+                        if type(left) == table:
+                            pass
+                        else:
+                             got = left * right
+
+                        env.setvar(node.left.name, got, False)
+                    elif type(node.left) in (memberaccess, indexaccess):
+                        who = node.left.child if type(node.left) == memberaccess else evaluate(node.left.index, env)
+
+                        obj = evaluate(node.left.object, env)
+                        val = obj.getchild(who)
+
+                        got = None
+                        if type(val) == table:
+                            pass
+                        else:
+                            got = val * right
+
+                        obj.setchild(who, got)
+                        obj.update()
+                elif node.operator == "/=":
+                    if type(node.left) == varieable:
+                        left = evaluate(node.left, env)
+
+                        got = None
+                        if type(left) == table:
+                            pass
+                        else:
+                            if right == 0:
+                                luaubwarn("division by zero")
+                                if left == 0: got = math.nan
+                                else: got = math.copysign(math.inf, left * right)
+                            else: got = left / right
+
+                        env.setvar(node.left.name, got, False)
+                    elif type(node.left) in (memberaccess, indexaccess):
+                        who = node.left.child if type(node.left) == memberaccess else evaluate(node.left.index, env)
+
+                        obj = evaluate(node.left.object, env)
+                        val = obj.getchild(who)
+
+                        got = None
+                        if type(val) == table:
+                            pass
+                        else:
+                            if right == 0:
+                                luaubwarn("division by zero")
+                                if val == 0: got = math.nan
+                                else: got = math.copysign(math.inf, val * right)
+                            else: got = val / right
+
+                        obj.setchild(who, got)
+                        obj.update()
+                elif node.operator == "//=":
+                    if type(node.left) == varieable:
+                        left = evaluate(node.left, env)
+
+                        got = None
+                        if type(left) == table:
+                            pass
+                        else:
+                            if right == 0:
+                                luaubwarn("division by zero")
+                                if left == 0: got = math.nan
+                                else: got = math.copysign(math.inf, left * right)
+                            else: got = left // right
+
+                        env.setvar(node.left.name, got, False)
+                    elif type(node.left) in (memberaccess, indexaccess):
+                        who = node.left.child if type(node.left) == memberaccess else evaluate(node.left.index, env)
+
+                        obj = evaluate(node.left.object, env)
+                        val = obj.getchild(who)
+
+                        got = None
+                        if type(val) == table:
+                            pass
+                        else:
+                            if right == 0:
+                                luaubwarn("division by zero")
+                                if val == 0: got = math.nan
+                                else: got = math.copysign(math.inf, val * right)
+                            else: got = val // right
+
+                        obj.setchild(who, got)
+                        obj.update()
+                elif node.operator == "^=":
+                    if type(node.left) == varieable:
+                        left = evaluate(node.left, env)
+
+                        got = None
+                        if type(left) == table:
+                            pass
+                        else:
+                            if isnan(left) or isnan(right):
+                                if right == 0 or left == 1: got = 1
+                                else: got = math.nan
+                            elif right == 0: got = 1
+                            elif isinf(right):
+                                if abs(left) == 1: got = 1
+                                elif abs(left) > 1: got = math.inf if right > 0 else 0
+                                else: got = 0 if right > 0 else math.inf
+                            elif left == 0:
+                                if right > 0: got = math.copysign(0.0, -1 if (math.copysign(1, left) < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                                else:
+                                    got = math.copysign(math.inf, -1 if (math.copysign(1, left) < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                                    luaubwarn("division by 0 via exponentiation")
+                            elif isinf(left):
+                                if right > 0: got = math.copysign(math.inf, -1 if (left < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                                else: got = math.copysign(0.0, -1 if (left < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                            elif left < 0:
+                                if mfloor(right) != right: got = math.nan
+                                else: got = left ** right
+                            else: got = left ** right
+
+                        env.setvar(node.left.name, got, False)
+                    elif type(node.left) in (memberaccess, indexaccess):
+                        who = node.left.child if type(node.left) == memberaccess else node.left.index
+
+                        obj = evaluate(node.left.object, env)
+                        val = obj.getchild(who)
+
+                        if type(val) == table:
+                            pass
+                        else:
+                            if isnan(val) or isnan(right):
+                                if right == 0 or val == 1: got = 1
+                                else: got = math.nan
+                            elif right == 0: got = 1
+                            elif isinf(right):
+                                if abs(val) == 1: got = 1
+                                elif abs(val) > 1: got = math.inf if right > 0 else 0
+                                else: got = 0 if right > 0 else math.inf
+                            elif val == 0:
+                                if right > 0: got = math.copysign(0.0, -1 if (math.copysign(1, val) < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                                else:
+                                    got = math.copysign(math.inf, -1 if (math.copysign(1, val) < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                                    luaubwarn("division by 0 via exponentiation")
+                            elif isinf(val):
+                                if right > 0: got = math.copysign(math.inf, -1 if (val < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                                else: got = math.copysign(0.0, -1 if (val < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                            elif val < 0:
+                                if mfloor(right) != right: got = math.nan
+                                else: got = val ** right
+                            else: got = val ** right
+
+                        obj.setchild(who, got)
+                        obj.update()
+                elif node.operator == "%=":
+                    if type(node.left) == varieable:
+                        left = evaluate(node.left, env)
+
+                        got = None
+                        if type(left) == table:
+                            pass
+                        else:
+                            if isnan(left) or isnan(right): got = math.nan
+                            elif right == 0:
+                                luaubwarn("modulo by 0")
+                                got = math.nan
+                            elif isinf(left): got = math.nan
+                            elif isinf(right):
+                                if left == 0: got = left
+                                elif (left < 0) == (right < 0): got = left
+                                else: got = right
+                            else:
+                                try: got = left % right
+                                except (ZeroDivisionError, ValueError, OverflowError): got = math.nan
+
+                        env.setvar(node.left.name, got, False)
+                    elif type(node.left) in (memberaccess, indexaccess):
+                        who = node.left.child if type(node.left) == memberaccess else evaluate(node.left.index, env)
+
+                        obj = evaluate(node.left.object, env)
+                        val = obj.getchild(who)
+
+                        got = None
+                        if type(val) == table:
+                            pass
+                        else:
+                            if isnan(val) or isnan(right): got = math.nan
+                            elif right == 0:
+                                luaubwarn("modulo by 0")
+                                got = math.nan
+                            elif isinf(val): got = math.nan
+                            elif isinf(right):
+                                if val == 0: got = val
+                                elif (val < 0) == (right < 0): got = val
+                                else: got = right
+                            else:
+                                try: got = val % right
+                                except (ZeroDivisionError, ValueError, OverflowError): got = math.nan
+
+                        obj.setchild(who, got)
+                        obj.update()
             if isinstance(node, ASTfunctioncall):
                 funct = evaluate(node.function, env)
                 args = [evaluate(arg, env) for arg in node.args]
 
                 if isinstance(funct, function):
-                    pass #temporary
+                    fenv = ENV(env)
+
+                    hadvararg = False
+                    for expected in funct.args:
+                        pass#TBA
+
+                    execute(funct.body, fenv)
                 elif callable(funct):
                     funct(*args)
                 else:
@@ -2367,26 +2721,46 @@ def execute (nodes, env, exitonerror=True):
                 else:
                     eenv = ENV(env)
                     execute(node.ifnot, eenv)
+
+            if isinstance(node, WHILE):
+                wenv = ENV(env)
+                while istruthy(evaluate(node.condition, wenv)):
+                    try:
+                        execute(node.body, wenv)
+                    except BREAKsignal:
+                        break
+                    except CONTINUEsignal:
+                        continue
+
     except RUNTIMEEXCEPTION as e:
         print(*e.args)
         sys.exit(1)
+    except KeyboardInterrupt:
+        print(f"\033[1;31mFATAL:\033[0m interrupted by SIGINT\n\033[90m{script}\033[0m")
+        sys.exit(130)
 
-def pcall ():
+def pcall (*args):
+    success = True
+    returned = [None]
     try:
         pass
     except RUNTIMEEXCEPTION as e:
         pass
+    return success, *returned
 
-def xpcall ():
+def xpcall (*args):
+    success = True
+    returned = [None]
     try:
         pass
     except RUNTIMEEXCEPTION as e:
         pass
+    return success, *returned
 
 globalenv = ENV()
 gvars = {"root": DataModel(), "print": luaubprint, "warn": luaubwarn, "error": luauberror, "script": me, "wait": wait,
     "math": table({"e": math.e, "pi": math.pi, "huge": math.inf, "inf": math.inf, "floor": mfloor, "ceil": mceil, "abs": mabs, "sin": sin, "sinh": sinh, "cos": cos, "cosh": cosh, "tan": tan, "tanh": tanh, "asin": asin, "acos": acos, "atan": atan, "round": mround, "sqrt": sqrt, "random": rand, "pow": mpow, "rad": rad, "deg": deg, "fmod": fmod, "modf": modf, "nan": math.nan, "phi": (1+math.sqrt(5))/2, "tau": math.pi*2, "sqrt2": sqrt(2), "isnan": isnan, "isinf": isinf, "ishuge": isinf, "isfinite": isfinite, "min": mmin, "max": mmax, "clamp": clamp, "exp": mexp, "log": mlog, "log10": mlog10, "frexp": mfrexp, "ldexp": mldexp, "lerp": mlerp, "larp": mlerp, "noise": mnoise, "map": mmap, "randomseed": mrandseed}),
-    "version": gver, "pcall": pcall, "xpcall": xpcall}
+    "version": gver, "pcall": pcall, "xpcall": xpcall, "setmetatable": setmetatable, "getmetatable": getmetatable}
 globalenv.setvar("root", gvars["root"])
 globalenv.setvar("game", gvars["root"])
 globalenv.setvar("print", gvars["print"])
@@ -2399,6 +2773,8 @@ globalenv.setvar("version", gvars["version"])
 globalenv.setvar("pcall", gvars["pcall"])
 globalenv.setvar("ypcall", gvars["pcall"])
 globalenv.setvar("xpcall", gvars["xpcall"])
+globalenv.setvar("getmetatable", gvars["getmetatable"])
+globalenv.setvar("setmetatable", gvars["setmetatable"])
 globalenv.setvar("_VERSION", version)
 
 

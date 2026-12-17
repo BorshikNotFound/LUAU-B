@@ -12,6 +12,8 @@ import sys
 import string as streeeng
 import uuid
 import math
+import gc
+import traceback
 
 version = "shik/dev-0.2"
 
@@ -42,6 +44,7 @@ if not os.path.isfile(script) and not sys.argv[1] in ("-r", "-rv", "-vr"):
     sys.exit(1)
 
 
+
 contents = ""
 if sys.argv[1] != "-r" and sys.argv[1] != "-rv" and sys.argv[1] != "-vr":
     try:
@@ -69,6 +72,8 @@ if contents.strip().lower() == "hey patrick i thought of something funnier than 
     print("25")
     sys.exit(0)
 
+
+sys.setrecursionlimit(5000) #weloverecursion
 
 keywords = ["if", "end", "then", "while", "function", "break", "continue", "return", "else", "elseif", "for", "do", "in", "local", "and", "or", "not", "repeat", "until"]
 def lexer ():
@@ -487,7 +492,7 @@ def lexer ():
     if verbose == True: print(f"\033[1mLEXER TOKENS:\033[0m\n\n{result}")
     return result
 
-def printable (arg):
+def printable (arg, glob=True):
     result = ""
     if arg == None or type(arg).__name__ == "empty":
         result = "nil"
@@ -497,15 +502,26 @@ def printable (arg):
         result = "false"
     elif type(arg) == tuple:
         result = ", ".join([printable(a) for a in arg])
+    elif type(arg) == type:
+        thelist = {"str": "string", "set": "table"}
+        if arg.__name__ in thelist:
+            result = thelist[arg.__name__]
+        else:
+            result = arg.__name__
+    elif callable(arg):
+        result = f"function: {hex(id(arg))}"
     elif type(arg).__name__ == "table":
+        if len(arg.children) == 0: return "{}"
         toappend = "{"
         for name, child in arg.children.items():
-            toappend += f"\n\t[{printable(name)}] = {printable(child)}"
+            toappend += f"\n   [{printable(name, False)}] = {printable(child, False)}"
         result = toappend + "\n}"
+    elif type(arg).__name__ == "str":
+        if glob: result = f"{arg}"
+        else: result = f"\"{arg}\""
     else:
         result = str(arg)
     return result
-
 class RUNTIMEEXCEPTION (Exception): pass
 def luauberror (*args): raise RUNTIMEEXCEPTION("\033[1;31mFATAL:\033[0m", " ".join([printable(arg) for arg in [*args]]), f"\n\033[90m{script}\033[0m")
 
@@ -522,6 +538,8 @@ class RUNTIMEOBJECT:
         self.metatable = metatable or {}
         self.destroyed = False
 
+    def __repr__ (self): return f"{type(self).__name__}: {hex(id(self))}"
+
     def IsA (*args):
         if len(args) != 2:
             luauberror(f"object:IsA() takes only one argument")
@@ -530,15 +548,44 @@ class RUNTIMEOBJECT:
         return (type(self).__name__ == name)
 
     def getchild (self, child):
+        if self.destroyed == True: luauberror("cant get a child of a destroyed instance")
         try:
-            if isinstance(self.children[child], RUNTIMEOBJECT) and self.children[child].destroyed == True:
-                luauberror(f"Attempted to access a destroyed object")
+            if child in self.children and isinstance(self.children[child], RUNTIMEOBJECT) and self.children[child].destroyed == True: luauberror(f"Attempted to access a destroyed object")
+
+            if not child in self.children:
+                if "__index" in self.metatable:
+                    if type(self.metatable["__index"]) == table:
+                        return self.metatable["__index"].getchild(child)
+                    elif type(self.metatable["__index"]) == function:
+                        pass
+                    elif callable(self.metatable["__index"]):
+                        return self.metatable["__index"](self, child)
+                    elif self.metatable["__index"] is None:
+                        return None
+                    else:
+                        luauberror(f"invalid __index for a table; expected function or table, got {printable(type(self.metatable["__index"]))}")
+                else:
+                    return None
 
             return self.children[child]
         except KeyError:
             luauberror(f"'...{self.name}[\"{child}\"]' does not exist")
 
     def setchild (self, child, value):
+        if self.destroyed == True: luauberror("cant set a child on a destroyed instance")
+
+        if not child in self.children and "__newindex" in self.metatable:
+            if type(self.metatable["__newindex"]) == table:
+                return self.metatable["__newindex"].setchild(child, value)
+            elif type(self.metatable["__newindex"]) == function:
+                pass
+            elif callable(self.metatable["__newindex"]):
+                return self.metatable["__newindex"](self, child, value)
+            elif self.metatable["__newindex"] is None:
+                return None
+            else:
+                luauberror(f"invalid __newindex for a table; expected function or table, got {printable(type(self.metatable["__newindex"]))}")
+
         self.children[child] = value
 
     def Destroy (*args):
@@ -546,10 +593,14 @@ class RUNTIMEOBJECT:
             luauberror(f"object:Destroy() takes only one argument")
 
         self.destroyed = True
-        del self
+        if self.parent != None: self.parent.update()
 
     def update (self):
         self.children["Name"] = self.name
+
+        for key, child in dict(self.children.items()).items():
+            if isinstance(child, RUNTIMEOBJECT) and child.destroyed == True:
+                del self.children[key]
 
 class function:
     def __init__ (self, args, body, env):
@@ -561,6 +612,9 @@ class table (RUNTIMEOBJECT):
     def __init__ (self, children, parent=None):
         super().__init__(parent)
         self.children = children
+
+    def __contains__ (self, key): return key in self.children
+    def __getitem__ (self, key): return self.getchild(key)
 
 class DataModel (RUNTIMEOBJECT):
     def __init__ (self, parent=None):
@@ -629,7 +683,7 @@ class ENV:
 def istruthy (value): return value is not False and value is not None
 
 def luaubprint (*args): print(" ".join([printable(arg) for arg in [*args]]))
-def luaubwarn (*args): print("\033[33mWARNING:\033[0m ", " ".join([printable(arg) for arg in [*args]]), f" \n\033[90m{script}\033[0m")
+def luaubwarn (*args): print("\033[33mWARNING:\033[0m", " ".join([printable(arg) for arg in [*args]]), f" \n\033[90m{script}\033[0m")
 
 def wait (*args):
     if len(args) != 1: luauberror("wait() (or task.wait()) takes only one argument")
@@ -637,10 +691,29 @@ def wait (*args):
     time.sleep(args[0])
 
 def getmetatable (*args):
-    pass
+    if len(args) != 1: luauberror("getmetatable() takes only one argument")
+    if type(args[0]) == table:
+        if "__metatable" in args[0].metatable and args[0].metatable["__metatable"] != None: return args[0].metatable["__metatable"]
+        if type(args[0].metatable) == dict: return table(args[0].metatable)
+        return args[0].metatable
+    else: return None
 
 def setmetatable (*args):
-    pass
+    args = [*args]
+    if len(args) != 2: luauberror("setmetatable() takes only two arguments")
+    if type(args[1]) == dict:
+        args[1] = table(args[1])
+    if args[1] is None:
+        if type(args[0]) != table: luauberror(f"cant setmetatable() on a non-table (1st argument is {printable(type(args[0]))})")
+        if "__metatable" in args[0].metatable and args[0].metatable["__metatable"] != None: luauberror("cant setmetatable a protected table (table with the '__metatable' metatable field)")
+        args[0].metatable = table({})
+        return args[0]
+    if type(args[1]) != table: luauberror(f"metatable can only be a table or nil (got {printable(type(args[1]))})")
+    if type(args[0]) == table:
+        if "__metatable" in args[0].metatable and args[0].metatable["__metatable"] != None: luauberror("cant setmetatable a protected table (table with the '__metatable' metatable field)")
+        args[0].metatable = args[1]
+        return args[0]
+    else: luauberror(f"cant setmetatable() on a non-table (1st argument is {printable(type(args[0]))})")
 
 rng = random.Random()
 def deg (*args):
@@ -895,71 +968,305 @@ def evaluate (node, env):#__evaluate <-- this exists so i can CTRL+F here
 
             for element in node.contents:
                 result[evaluate(element[0], env)] = evaluate(element[1], env)
-                print(result)
 
             result = table(result)
         elif isinstance(node, varieable):
             result = env.getvar(node.name)
 
             if isinstance(result, empty): luauberror(f"{node.name} not defined")
+
         elif isinstance(node, Uexpression):
             if node.operator == "#":
-                try:
-                    result = len(evaluate(node.operand, env))
-                except TypeError:
-                    luauberror(f"invalid operand for unary '#' operator (got {type(node.operand).__name__})")
+                operand = evaluate(node.operand, env)
+                if (type(operand) != table) or not ("__len" in operand.metatable and operand.metatable["__len"] != None):
+                    try:
+                        result = len(operand)
+                    except TypeError:
+                        luauberror(f"invalid operand for unary '#' operator (got {printable(type(operand))})")
+                else:
+                    if type(operand.metatable["__len"]) == function:
+                        pass
+                    elif callable(operand.metatable["__len"]):
+                        return operand.metatable["__len"](operand)
+                    else: luauberror("metamethod __len can only be a function")
             if node.operator == "not":
-                result = not istruthy(evaluate(node.operand, env))
+                if (type(operand) != table) or not ("__len" in operand.metatable and operand.metatable["__len"] != None):
+                    result = not istruthy(evaluate(node.operand, env))
             elif node.operator == "-":
-                if isinstance(node.operand, boolean):
-                    result = not evaluate(node.operand, env)
-                elif isinstance(node.operand, number):
-                    result = -evaluate(node.operand, env)
-                else: luauberror(f"Invalid operand for unary '-' operator (got {type(node.operand).__name__})")
+                operand = evaluate(node.operand, env)
+                if (type(operand) != table) or not ("__unm" in operand.metatable and operand.metatable["__unm"] != None):
+                    if isinstance(operand, bool):
+                        result = not istruthy(evaluate(node.operand, env))
+                    elif isinstance(operand, (float, int)):
+                        result = -operand
+                    else: luauberror(f"invalid operand for unary '-' operator (got {printable(type(operand))})")
+                else:
+                    if type(operand.metatable["__unm"]) == function:
+                        pass
+                    elif callable(operand.metatable["__unm"]):
+                        return operand.metatable["__unm"](operand)
+                    else: luauberror("metamethod __unm can only be a function")
 
         elif isinstance(node, Bexpression):
+            # NOTE FOR LUAU:B USERS:
+            # if u use inf/nan in ur math whatever
+            # im just gonna let u do it without a warning im fucking scared of u
+
             if node.operator == "^":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '^' operator (got {type(l).__name__} ^ {type(r).__name__})")
+                if (not type(l) in (int, float, table) or not type(r) in (int, float, table)): luauberror(f"Invalid operands for binary '^' operator (got {type(l).__name__} ^ {type(r).__name__})")
 
-                result = l ** r
+                got, left, right = None, l, r # yes i am reusing code
+                if ((type(l) != table) or not ("__pow" in l.metatable and l.metatable["__pow"] != None)) and (type(r) != table or not ("__pow" in r.metatable and r.metatable["__pow"] != None)):
+                    if type(l) == table or type(r) == table: luauberror("cant exponentiate tables without a __pow metamethod")
+                    if isnan(left) or isnan(right):
+                        if right == 0 or left == 1: got = 1
+                        else: got = math.nan
+                    elif right == 0: got = 1
+                    elif isinf(right):
+                        if abs(left) == 1: got = 1
+                        elif abs(left) > 1: got = math.inf if right > 0 else 0
+                        else: got = 0 if right > 0 else math.inf
+                    elif left == 0:
+                        if right > 0: got = math.copysign(0.0, -1 if (math.copysign(1, left) < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                        else:
+                            got = math.copysign(math.inf, -1 if (math.copysign(1, left) < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                            luaubwarn("division by 0 via exponentiation")
+                    elif isinf(left):
+                        if right > 0: got = math.copysign(math.inf, -1 if (left < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                        else: got = math.copysign(0.0, -1 if (left < 0) and (mfloor(abs(right)) == abs(right) and abs(right) % 2 == 1) else 1)
+                    elif left < 0:
+                        if mfloor(right) != right: got = math.nan
+                        else: got = left ** right
+                    else: got = left ** right
+                else:
+                    if type(l) == table and "__pow" in l.metatable and l.metatable["__pow"] != None:
+                        if type(l.metatable["__pow"]) == function:
+                            pass
+                        elif callable(l.metatable["__pow"]):
+                            return l.metatable["__pow"](l, r)
+                        else: luauberror("metamethod __pow can only be a function")
+                    elif type(r) == table and "__pow" in r.metatable and r.metatable["__pow"] != None:
+                        if type(r.metatable["__pow"]) == function:
+                            pass
+                        elif callable(r.metatable["__pow"]):
+                            return r.metatable["__pow"](l, r)
+                        else: luauberror("metamethod __pow can only be a function")
+
+                return got
             elif node.operator == "-":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '-' operator (got {type(l).__name__} - {type(r).__name__})")
+                if not type(l) in (int, float, table) or not type(r) in (int, float, table): luauberror(f"Invalid operands for binary '-' operator (got {type(l).__name__} - {type(r).__name__})")
 
-                result = l - r
+                if ((type(l) != table) or not ("__sub" in l.metatable and l.metatable["__sub"] != None)) and (type(r) != table or not ("__sub" in r.metatable and r.metatable["__sub"] != None)):
+                    if type(l) == table or type(r) == table: luauberror("cant subtract tables without a __sub metamethod")
+                    return l - r
+                else:
+                    if type(l) == table and "__sub" in l.metatable and l.metatable["__sub"] != None:
+                        if type(l.metatable["__sub"]) == function:
+                            pass
+                        elif callable(l.metatable["__sub"]):
+                            return l.metatable["__sub"](l, r)
+                        else: luauberror("metamethod __sub can only be a function")
+                    elif type(r) == table and "__sub" in r.metatable and r.metatable["__sub"] != None:
+                        if type(r.metatable["__sub"]) == function:
+                            pass
+                        elif callable(r.metatable["__sub"]):
+                            return r.metatable["__sub"](l, r)
+                        else: luauberror("metamethod __sub can only be a function")
             elif node.operator == "*":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '*' operator (got {type(l).__name__} * {type(r).__name__})")
+                if not type(l) in (int, float, table) or not type(r) in (int, float, table): luauberror(f"Invalid operands for binary '*' operator (got {type(l).__name__} * {type(r).__name__})")
 
-                result = l * r
+                if ((type(l) != table) or not ("__mul" in l.metatable and l.metatable["__mul"] != None)) and (type(r) != table or not ("__mul" in r.metatable and r.metatable["__mul"] != None)):
+                    if type(l) == table or type(r) == table: luauberror("cant multiply tables without a __mul metamethod")
+                    return l * r
+                else:
+                    if type(l) == table and "__mul" in l.metatable and l.metatable["__mul"] != None:
+                        if type(l.metatable["__mul"]) == function:
+                            pass
+                        elif callable(l.metatable["__mul"]):
+                            return l.metatable["__mul"](l, r)
+                        else: luauberror("metamethod __mul can only be a function")
+                    elif type(r) == table and "__mul" in r.metatable and r.metatable["__mul"] != None:
+                        if type(r.metatable["__mul"]) == function:
+                            pass
+                        elif callable(r.metatable["__mul"]):
+                            return r.metatable["__mul"](l, r)
+                        else: luauberror("metamethod __mul can only be a function")
             elif node.operator == "/":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '/' operator (got {type(l).__name__} / {type(r).__name__})")
+                if not type(l) in (int, float, table) or not type(r) in (int, float, table): luauberror(f"Invalid operands for binary '/' operator (got {type(l).__name__} / {type(r).__name__})")
 
-                if r == 0: luauberror(f"Attempted to divide by 0")
+                got, left, right = None, l, r # yes i am reusing code
+                if ((type(l) != table) or not ("__div" in l.metatable and l.metatable["__div"] != None)) and (type(r) != table or not ("__div" in r.metatable and r.metatable["__div"] != None)):
+                    if isnan(l) or isnan(r): return math.nan
+                    if r == 0:
+                        luaubwarn("division by 0")
+                        if l == 0: return math.nan
+                        return math.copysign(math.inf, math.copysign(1, l) * math.copysign(1, r))
+                    if isinf(l) and isinf(r): return math.nan
+                    return l / r
+                else:
+                    if type(l) == table and "__div" in l.metatable and l.metatable["__div"] != None:
+                        if type(l.metatable["__div"]) == function:
+                            pass
+                        elif callable(l.metatable["__div"]):
+                            return l.metatable["__div"](l, r)
+                        else: luauberror("metamethod __div can only be a function")
+                    elif type(r) == table and "__div" in r.metatable and r.metatable["__div"] != None:
+                        if type(r.metatable["__div"]) == function:
+                            pass
+                        elif callable(r.metatable["__div"]):
+                            return r.metatable["__div"](l, r)
+                        else: luauberror("metamethod __div can only be a function")
 
-                result = l / r
+                return got
             elif node.operator == "//":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '//' operator (got {type(l).__name__} // {type(r).__name__})")
+                if not type(l) in (int, float, table) or not type(r) in (int, float, table): luauberror(f"Invalid operands for binary '//' operator (got {type(l).__name__} // {type(r).__name__})")
 
-                if r == 0: luauberror(f"Attempted to divide by 0")
-
-                result = l // r
+                got, left, right = None, l, r # yes i am reusing code
+                if ((type(l) != table) or not ("__idiv" in l.metatable and l.metatable["__idiv"] != None)) and (type(r) != table or not ("__idiv" in r.metatable and r.metatable["__idiv"] != None)):
+                    if isnan(l) or isnan(r): return math.nan
+                    if r == 0:
+                        luaubwarn("division by 0")
+                        if l == 0: return math.nan
+                        return math.copysign(math.inf, math.copysign(1, l) * math.copysign(1, r))
+                    if isinf(l):
+                        if isinf(r): return math.nan
+                        return math.copysign(math.inf, math.copysign(1, l) * math.copysign(1, r))
+                    if isinf(r): return 0 if (l > 0) == (r > 0) else -1
+                    return l // r
+                else:
+                    if type(l) == table and "__idiv" in l.metatable and l.metatable["__idiv"] != None:
+                        if type(l.metatable["__idiv"]) == function:
+                            pass
+                        elif callable(l.metatable["__idiv"]):
+                            return l.metatable["__idiv"](l, r)
+                        else: luauberror("metamethod __idiv can only be a function")
+                    elif type(r) == table and "__idiv" in r.metatable and r.metatable["__idiv"] != None:
+                        if type(r.metatable["__idiv"]) == function:
+                            pass
+                        elif callable(r.metatable["__idiv"]):
+                            return r.metatable["__idiv"](l, r)
+                        else: luauberror("metamethod __idiv can only be a function")
             elif node.operator == "%":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if type(l) in (int, float) and type(r) in (int, float): luauberror(f"Invalid operands for binary '%' operator (got {type(l).__name__} % {type(r).__name__})")
+                if not type(l) in (int, float, table) or not type(r) in (int, float, table): luauberror(f"Invalid operands for binary '%' operator (got {type(l).__name__} % {type(r).__name__})")
 
-                if r == 0: luauberror(f"Attempted to take modulo (%) by 0")
-
-                result = l % r
+                if ((type(l) != table) or not ("__mod" in l.metatable and l.metatable["__mod"] != None)) and (type(r) != table or not ("__mod" in r.metatable and r.metatable["__mod"] != None)):
+                    if isnan(l) or isnan(r): return math.nan
+                    if r == 0:
+                        luaubwarn("division by 0")
+                        return math.nan
+                    if isinf(l): return math.nan
+                else:
+                    if type(l) == table and "__mod" in l.metatable and l.metatable["__mod"] != None:
+                        if type(l.metatable["__mod"]) == function:
+                            pass
+                        elif callable(l.metatable["__mod"]):
+                            return l.metatable["__mod"](l, r)
+                        else: luauberror("metamethod __mod can only be a function")
+                    elif type(r) == table and "__mod" in r.metatable and r.metatable["__mod"] != None:
+                        if type(r.metatable["__mod"]) == function:
+                            pass
+                        elif callable(r.metatable["__mod"]):
+                            return r.metatable["__mod"](l, r)
+                        else: luauberror("metamethod __mod can only be a function")
             elif node.operator == "+":
                 l, r = evaluate(node.left, env), evaluate(node.right, env)
-                if (type(l) == str and type(r) == str) or (type(l) in (int, float) and type(r) in (int, float)): luauberror(f"invalid operands for binary '+' operator (got {type(l).__name__} + {type(r).__name__})\n\033[90mNOTE: Luau:B autocorrects '..' to '+' in the parser. String + string is perfectly legal.")
+                if not type(l) in (str, int, float, table) or not type(r) in (str, int, float, table): luauberror(f"invalid operands for binary '+' operator (got {type(l).__name__} + {type(r).__name__})\n\033[90mNOTE: Luau:B autocorrects '..' to '+' in the parser. String + string is perfectly legal.")
 
-                if type(l) == str or type(r) == str: result = str(l) + str(r)
-                else: result = l + r
+                if ((type(l) != table) or not ("__add" in l.metatable and l.metatable["__add"] != None)) and (type(r) != table or not ("__add" in r.metatable and r.metatable["__add"] != None)):
+                    if type(l) == str or type(r) == str: result = str(l) + str(r)
+                    else: result = l + r
+                else:
+                    if type(l) == table and "__add" in l.metatable and l.metatable["__add"] != None:
+                        if type(l.metatable["__add"]) == function:
+                            pass
+                        elif callable(l.metatable["__add"]):
+                            return l.metatable["__add"](l, r)
+                        else: luauberror("metamethod __add can only be a function")
+                    elif type(r) == table and "__add" in r.metatable and r.metatable["__add"] != None:
+                        if type(r.metatable["__add"]) == function:
+                            pass
+                        elif callable(r.metatable["__add"]):
+                            return r.metatable["__add"](l, r)
+                        else: luauberror("metamethod __add can only be a function")
+
+            elif node.operator == "==":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+
+                if ((type(l) != table) or not ("__eq" in l.metatable and l.metatable["__eq"] != None)) and (type(r) != table or not ("__eq" in r.metatable and r.metatable["__eq"] != None)):
+                    return l == r
+                else:
+                    if type(l) == type(r) and type(l) == table and l.metatable["__eq"] is r.metatable["__eq"]: return istruthy(l.metatable["__eq"](l, r))
+                    else: return l is r
+            elif node.operator == "~=":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+
+                if ((type(l) != table) or not ("__eq" in l.metatable and l.metatable["__eq"] != None)) and (type(r) != table or not ("__eq" in r.metatable and r.metatable["__eq"] != None)):
+                    return l != r
+                else:
+                    if type(l) == type(r) and type(l) == table and l.metatable["__eq"] is r.metatable["__eq"]: return not istruthy(l.metatable["__eq"](l, r))
+                    else: return not l is r
+            elif node.operator == "<":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if not type(l) in (int, float, table) or not type(r) in (int, float, table): luauberror(f"Invalid operands for binary '<' operator (got {type(l).__name__} < {type(r).__name__})")
+
+                if ((type(l) != table) or not ("__lt" in l.metatable and l.metatable["__lt"] != None)) and (type(r) != table or not ("__lt" in r.metatable and r.metatable["__lt"] != None)):
+                    return l < r
+                else:
+                    if type(l) == table and "__lt" in l.metatable and l.metatable["__lt"] != None:
+                        if type(l.metatable["__lt"]) == function:
+                            pass
+                        elif callable(l.metatable["__lt"]):
+                            return istruthy(l.metatable["__lt"](l, r))
+                        else: luauberror("metamethod __lt can only be a function")
+                    elif type(r) == table and "__lt" in r.metatable and r.metatable["__lt"] != None:
+                        if type(r.metatable["__lt"]) == function:
+                            pass
+                        elif callable(r.metatable["__lt"]):
+                            return istruthy(r.metatable["__lt"](l, r))
+                        else: luauberror("metamethod __lt can only be a function")
+            elif node.operator == ">":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if not type(l) in (int, float, table) or not type(r) in (int, float, table): luauberror(f"Invalid operands for binary '>' operator (got {type(l).__name__} > {type(r).__name__})")
+
+                if ((type(l) != table) or not ("__lt" in l.metatable and l.metatable["__lt"] != None)) and (type(r) != table or not ("__lt" in r.metatable and r.metatable["__lt"] != None)):
+                    return r < l
+                else:
+                    if type(l) == table and "__lt" in l.metatable and l.metatable["__lt"] != None:
+                        if type(l.metatable["__lt"]) == function:
+                            pass
+                        elif callable(l.metatable["__lt"]):
+                            return istruthy(l.metatable["__lt"](r, l))
+                        else: luauberror("metamethod __lt can only be a function")
+                    elif type(r) == table and "__lt" in r.metatable and r.metatable["__lt"] != None:
+                        if type(r.metatable["__lt"]) == function:
+                            pass
+                        elif callable(r.metatable["__lt"]):
+                            return istruthy(r.metatable["__lt"](r, l))
+                        else: luauberror("metamethod __lt can only be a function")
+            elif node.operator == "<=":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if not type(l) in (int, float, table) or not type(r) in (int, float, table): luauberror(f"Invalid operands for binary '<=' operator (got {type(l).__name__} <= {type(r).__name__})")
+
+                if ((type(l) != table) or not ("__le" in l.metatable and l.metatable["__le"] != None)) and (type(r) != table or not ("__le" in r.metatable and r.metatable["__le"] != None)):
+                    return l <= r
+                else:
+                    if type(l) == type(r) and type(l) == table and l.metatable["__le"] is r.metatable["__le"]: return istruthy(l.metatable["__le"](l, r))
+                    else: luauberror("invalid operands for '<=' (either side is a table with different/missing __le metamethod)")
+            elif node.operator == ">=":
+                l, r = evaluate(node.left, env), evaluate(node.right, env)
+                if not type(l) in (int, float, table) or not type(r) in (int, float, table): luauberror(f"Invalid operands for binary '>=' operator (got {type(l).__name__} >= {type(r).__name__})")
+
+                if ((type(l) != table) or not ("__le" in l.metatable and l.metatable["__le"] != None)) and (type(r) != table or not ("__le" in r.metatable and r.metatable["__le"] != None)):
+                    return r <= l
+                else:
+                    if type(l) == type(r) and type(l) == table and l.metatable["__le"] is r.metatable["__le"]: return istruthy(l.metatable["__le"](r, l))
+                    else: luauberror("invalid operands for '>=' (either side is a table with different/missing __le metamethod)")
 
             elif node.operator == "or":
                 l = evaluate(node.left, env)
@@ -1289,7 +1596,7 @@ def visualiseAST (nodes):
         self([node], 1)
 
     return result
-def parser (tokens, where=0, mainparser=False):
+def parser (tokens, where=0, mainparser=False): #__parser <-- this exists so i can CTRL+F here
     result = [] # fun fact: this is called AST (abstract syntax tree)
 
     if tokens is None or len(tokens) == 0:
@@ -1527,7 +1834,7 @@ def parser (tokens, where=0, mainparser=False):
                     if tokens[where+x][:2] == ["symbol", "."]:
                         if len(tokens) > where+x+1 and tokens[where+x+1][0] == "identifier":
                             node, nw = memberaccess(node, tokens[where+x+1][1]), where+x+2
-                            x += 2
+                            x = nw-where
                             continue
                         else:
                             print(f"\033[1;31mFATAL:\033[0m Syntax Error\nInvalid child for member access (paths)\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
@@ -1819,24 +2126,17 @@ def parser (tokens, where=0, mainparser=False):
         elif tokentype == "identifier":
             if tokentype == "identifier": #ignorethisifstatementkthx
                 isassignment = False
-                x = 0
-                expectingargument = True
-                while where+x < len(tokens):
-                    if tokens[where+x][:2] == ["operator", "="]:
+                tmpwhere = where
+                while tmpwhere < len(tokens):
+                    arg, nw = parseexpression(tokens, tmpwhere)
+                    if nw >= len(tokens): break
+                    if tokens[nw][:2] == ["operator", "="]:
                         isassignment = True
                         break
-                    if tokens[where+x][:2] == ["symbol", ","]:
-                        if expectingargument:
-                            break
-                        expectingargument = True
-                        x += 1
+                    if tokens[nw][:2] == ["symbol", ","]:
+                        tmpwhere = nw + 1
                         continue
-
-                    if not expectingargument and not tokens[where+x][0] in ["identifier", "number", "string"] and not tokens[where+x][:2] in [["symbol", "."], ["symbol", "["], ["symbol", "]"], ["symbol", "("], ["symbol", ")"]]:
-                        break
-                    else:
-                        x += 1
-                        expectingargument = False
+                    break
 
                 if isassignment:
                     x = 0
@@ -2223,7 +2523,7 @@ def parser (tokens, where=0, mainparser=False):
                 if tokens[where+x][:2] == ["symbol", "."]:
                     if len(tokens) > where+x+1 and tokens[where+x+1][0] == "identifier":
                         node, nw = memberaccess(node, tokens[where+x+1][1]), where+x+2
-                        x += 2
+                        x = nw-where
                         continue
                     else:
                         print(f"\033[1;31mFATAL:\033[0m Syntax Error\nInvalid child for member access (paths)\n\033[90m{script}, line {tokens[where+x][2]}\033[0m")
@@ -2412,7 +2712,7 @@ else: nodes = nodes[0]
 if verbose == True: print(f"\n\033[1mPARSER NODES:\033[0m\n\n{visualiseAST(nodes)}\n")
 
 
-def execute (nodes, env, exitonerror=True):
+def execute (nodes, env): #__execute <-- this exists so i can CTRL+F here
     try:
         for node in nodes:
             if isinstance(node, assignment):
@@ -2448,8 +2748,20 @@ def execute (nodes, env, exitonerror=True):
                         left = evaluate(node.left, env)
 
                         got = None
-                        if type(left) == table:
-                            pass #METATABLE HANDLING GOES HERE
+                        l, r = left, right
+                        if (type(left) == table and "__add" in l.metatable and l.metatable["__add"] != None) or (type(r) == table and "__add" in r.metatable and r.metatable["__add"] != None):
+                            if type(l) == table and "__add" in l.metatable and l.metatable["__add"] != None:
+                                if type(l.metatable["__add"]) == function:
+                                    pass
+                                elif callable(l.metatable["__add"]):
+                                    return l.metatable["__add"](l, r)
+                                else: luauberror("metamethod __add can only be a function")
+                            elif type(r) == table and "__add" in r.metatable and r.metatable["__add"] != None:
+                                if type(r.metatable["__add"]) == function:
+                                    pass
+                                elif callable(r.metatable["__add"]):
+                                    return r.metatable["__add"](l, r)
+                                else: luauberror("metamethod __add can only be a function")
                         else:
                             if type(left) == str or type(right) == str: got = str(left) + str(right)
                             elif type(left) in (float, int): got = left + right
@@ -2462,8 +2774,20 @@ def execute (nodes, env, exitonerror=True):
                         val = obj.getchild(who)
 
                         got = None
-                        if type(val) == table:
-                            pass # metatables are pissing me off... im the original                                     starwalker
+                        left, l, r = val, val, right
+                        if (type(left) == table and "__add" in l.metatable and l.metatable["__add"] != None) or (type(r) == table and "__add" in r.metatable and r.metatable["__add"] != None):
+                            if type(l) == table and "__add" in l.metatable and l.metatable["__add"] != None:
+                                if type(l.metatable["__add"]) == function:
+                                    pass
+                                elif callable(l.metatable["__add"]):
+                                    return l.metatable["__add"](l, r)
+                                else: luauberror("metamethod __add can only be a function")
+                            elif type(r) == table and "__add" in r.metatable and r.metatable["__add"] != None:
+                                if type(r.metatable["__add"]) == function:
+                                    pass
+                                elif callable(r.metatable["__add"]):
+                                    return r.metatable["__add"](l, r)
+                                else: luauberror("metamethod __add can only be a function")
                         else:
                             if type(val) == str or type(right) == str: got = str(val) + str(right)
                             elif type(val) in (float, int): got = val + right
@@ -2475,8 +2799,20 @@ def execute (nodes, env, exitonerror=True):
                         left = evaluate(node.left, env)
 
                         got = None
-                        if type(left) == table:
-                            pass
+                        l, r = left, right
+                        if (type(left) == table and "__sub" in l.metatable and l.metatable["__sub"] != None) or (type(r) == table and "__sub" in r.metatable and r.metatable["__sub"] != None):
+                            if type(l) == table and "__sub" in l.metatable and l.metatable["__sub"] != None:
+                                if type(l.metatable["__sub"]) == function:
+                                    pass
+                                elif callable(l.metatable["__sub"]):
+                                    return l.metatable["__sub"](l, r)
+                                else: luauberror("metamethod __sub can only be a function")
+                            elif type(r) == table and "__sub" in r.metatable and r.metatable["__sub"] != None:
+                                if type(r.metatable["__sub"]) == function:
+                                    pass
+                                elif callable(r.metatable["__sub"]):
+                                    return r.metatable["__sub"](l, r)
+                                else: luauberror("metamethod __sub can only be a function")
                         else:
                              got = left - right
 
@@ -2488,8 +2824,20 @@ def execute (nodes, env, exitonerror=True):
                         val = obj.getchild(who)
 
                         got = None
-                        if type(val) == table:
-                            pass
+                        left, l, r = val, val, right
+                        if (type(left) == table and "__sub" in l.metatable and l.metatable["__sub"] != None) or (type(r) == table and "__sub" in r.metatable and r.metatable["__sub"] != None):
+                            if type(l) == table and "__sub" in l.metatable and l.metatable["__sub"] != None:
+                                if type(l.metatable["__sub"]) == function:
+                                    pass
+                                elif callable(l.metatable["__sub"]):
+                                    return l.metatable["__sub"](l, r)
+                                else: luauberror("metamethod __sub can only be a function")
+                            elif type(r) == table and "__sub" in r.metatable and r.metatable["__sub"] != None:
+                                if type(r.metatable["__sub"]) == function:
+                                    pass
+                                elif callable(r.metatable["__sub"]):
+                                    return r.metatable["__sub"](l, r)
+                                else: luauberror("metamethod __sub can only be a function")
                         else:
                             got = val - right
 
@@ -2500,8 +2848,20 @@ def execute (nodes, env, exitonerror=True):
                         left = evaluate(node.left, env)
 
                         got = None
-                        if type(left) == table:
-                            pass
+                        l, r = left, right
+                        if (type(left) == table and "__mul" in l.metatable and l.metatable["__mul"] != None) or (type(r) == table and "__mul" in r.metatable and r.metatable["__mul"] != None):
+                            if type(l) == table and "__mul" in l.metatable and l.metatable["__mul"] != None:
+                                if type(l.metatable["__mul"]) == function:
+                                    pass
+                                elif callable(l.metatable["__mul"]):
+                                    return l.metatable["__mul"](l, r)
+                                else: luauberror("metamethod __mul can only be a function")
+                            elif type(r) == table and "__mul" in r.metatable and r.metatable["__mul"] != None:
+                                if type(r.metatable["__mul"]) == function:
+                                    pass
+                                elif callable(r.metatable["__mul"]):
+                                    return r.metatable["__mul"](l, r)
+                                else: luauberror("metamethod __mul can only be a function")
                         else:
                              got = left * right
 
@@ -2513,8 +2873,20 @@ def execute (nodes, env, exitonerror=True):
                         val = obj.getchild(who)
 
                         got = None
-                        if type(val) == table:
-                            pass
+                        left, l, r = val, val, right
+                        if (type(left) == table and "__mul" in l.metatable and l.metatable["__mul"] != None) or (type(r) == table and "__mul" in r.metatable and r.metatable["__mul"] != None):
+                            if type(l) == table and "__mul" in l.metatable and l.metatable["__mul"] != None:
+                                if type(l.metatable["__mul"]) == function:
+                                    pass
+                                elif callable(l.metatable["__mul"]):
+                                    return l.metatable["__mul"](l, r)
+                                else: luauberror("metamethod __mul can only be a function")
+                            elif type(r) == table and "__mul" in r.metatable and r.metatable["__mul"] != None:
+                                if type(r.metatable["__mul"]) == function:
+                                    pass
+                                elif callable(r.metatable["__mul"]):
+                                    return r.metatable["__mul"](l, r)
+                                else: luauberror("metamethod __mul can only be a function")
                         else:
                             got = val * right
 
@@ -2525,14 +2897,28 @@ def execute (nodes, env, exitonerror=True):
                         left = evaluate(node.left, env)
 
                         got = None
-                        if type(left) == table:
-                            pass
+                        l, r = left, right #ilovereusingcode
+                        if (type(left) == table and "__div" in l.metatable and l.metatable["__div"] != None) or (type(r) == table and "__div" in r.metatable and r.metatable["__div"] != None):
+                            if type(l) == table and "__div" in l.metatable and l.metatable["__div"] != None:
+                                if type(l.metatable["__div"]) == function:
+                                    pass
+                                elif callable(l.metatable["__div"]):
+                                    return l.metatable["__div"](l, r)
+                                else: luauberror("metamethod __div can only be a function")
+                            elif type(r) == table and "__div" in r.metatable and r.metatable["__div"] != None:
+                                if type(r.metatable["__div"]) == function:
+                                    pass
+                                elif callable(r.metatable["__div"]):
+                                    return r.metatable["__div"](l, r)
+                                else: luauberror("metamethod __div can only be a function")
                         else:
-                            if right == 0:
-                                luaubwarn("division by zero")
-                                if left == 0: got = math.nan
-                                else: got = math.copysign(math.inf, left * right)
-                            else: got = left / right
+                            if isnan(l) or isnan(r): got = math.nan
+                            elif r == 0:
+                                luaubwarn("division by 0")
+                                if l == 0: got = math.nan
+                                else: got = math.copysign(math.inf, math.copysign(1, l) * math.copysign(1, r))
+                            elif isinf(l) and isinf(r): got = math.nan
+                            else: got = l / r
 
                         env.setvar(node.left.name, got, False)
                     elif type(node.left) in (memberaccess, indexaccess):
@@ -2542,14 +2928,28 @@ def execute (nodes, env, exitonerror=True):
                         val = obj.getchild(who)
 
                         got = None
-                        if type(val) == table:
-                            pass
+                        left, l, r = val, val, right #ilovereusingcode
+                        if (type(left) == table and "__div" in l.metatable and l.metatable["__div"] != None) or (type(r) == table and "__div" in r.metatable and r.metatable["__div"] != None):
+                            if type(l) == table and "__div" in l.metatable and l.metatable["__div"] != None:
+                                if type(l.metatable["__div"]) == function:
+                                    pass
+                                elif callable(l.metatable["__div"]):
+                                    return l.metatable["__div"](l, r)
+                                else: luauberror("metamethod __div can only be a function")
+                            elif type(r) == table and "__div" in r.metatable and r.metatable["__div"] != None:
+                                if type(r.metatable["__div"]) == function:
+                                    pass
+                                elif callable(r.metatable["__div"]):
+                                    return r.metatable["__div"](l, r)
+                                else: luauberror("metamethod __div can only be a function")
                         else:
-                            if right == 0:
-                                luaubwarn("division by zero")
-                                if val == 0: got = math.nan
-                                else: got = math.copysign(math.inf, val * right)
-                            else: got = val / right
+                            if isnan(l) or isnan(r): got = math.nan
+                            elif r == 0:
+                                luaubwarn("division by 0")
+                                if l == 0: got = math.nan
+                                else: got = math.copysign(math.inf, math.copysign(1, l) * math.copysign(1, r))
+                            elif isinf(l) and isinf(r): got = math.nan
+                            else: got = l / r
 
                         obj.setchild(who, got)
                         obj.update()
@@ -2558,14 +2958,31 @@ def execute (nodes, env, exitonerror=True):
                         left = evaluate(node.left, env)
 
                         got = None
-                        if type(left) == table:
-                            pass
+                        l, r = left, right
+                        if (type(left) == table and "__idiv" in l.metatable and l.metatable["__idiv"] != None) or (type(r) == table and "__idiv" in r.metatable and r.metatable["__idiv"] != None):
+                            if type(l) == table and "__idiv" in l.metatable and l.metatable["__idiv"] != None:
+                                if type(l.metatable["__idiv"]) == function:
+                                    pass
+                                elif callable(l.metatable["__idiv"]):
+                                    return l.metatable["__idiv"](l, r)
+                                else: luauberror("metamethod __idiv can only be a function")
+                            elif type(r) == table and "__idiv" in r.metatable and r.metatable["__idiv"] != None:
+                                if type(r.metatable["__idiv"]) == function:
+                                    pass
+                                elif callable(r.metatable["__idiv"]):
+                                    return r.metatable["__idiv"](l, r)
+                                else: luauberror("metamethod __idiv can only be a function")
                         else:
-                            if right == 0:
-                                luaubwarn("division by zero")
-                                if left == 0: got = math.nan
-                                else: got = math.copysign(math.inf, left * right)
-                            else: got = left // right
+                            if isnan(l) or isnan(r): got = math.nan
+                            elif r == 0:
+                                luaubwarn("division by 0")
+                                if l == 0: got = math.nan
+                                else: got = math.copysign(math.inf, math.copysign(1, l) * math.copysign(1, r))
+                            elif isinf(l):
+                                if isinf(r): got = math.nan
+                                else: got = math.copysign(math.inf, math.copysign(1, l) * math.copysign(1, r))
+                            elif isinf(r): got = 0 if (l > 0) == (r > 0) else -1
+                            else: got = l // r
 
                         env.setvar(node.left.name, got, False)
                     elif type(node.left) in (memberaccess, indexaccess):
@@ -2575,14 +2992,31 @@ def execute (nodes, env, exitonerror=True):
                         val = obj.getchild(who)
 
                         got = None
-                        if type(val) == table:
-                            pass
+                        left, l, r = val, val, right
+                        if (type(left) == table and "__idiv" in l.metatable and l.metatable["__idiv"] != None) or (type(r) == table and "__idiv" in r.metatable and r.metatable["__idiv"] != None):
+                            if type(l) == table and "__idiv" in l.metatable and l.metatable["__idiv"] != None:
+                                if type(l.metatable["__idiv"]) == function:
+                                    pass
+                                elif callable(l.metatable["__idiv"]):
+                                    return l.metatable["__idiv"](l, r)
+                                else: luauberror("metamethod __idiv can only be a function")
+                            elif type(r) == table and "__idiv" in r.metatable and r.metatable["__idiv"] != None:
+                                if type(r.metatable["__idiv"]) == function:
+                                    pass
+                                elif callable(r.metatable["__idiv"]):
+                                    return r.metatable["__idiv"](l, r)
+                                else: luauberror("metamethod __idiv can only be a function")
                         else:
-                            if right == 0:
-                                luaubwarn("division by zero")
-                                if val == 0: got = math.nan
-                                else: got = math.copysign(math.inf, val * right)
-                            else: got = val // right
+                            if isnan(l) or isnan(r): got = math.nan
+                            elif r == 0:
+                                luaubwarn("division by 0")
+                                if l == 0: got = math.nan
+                                else: got = math.copysign(math.inf, math.copysign(1, l) * math.copysign(1, r))
+                            elif isinf(l):
+                                if isinf(r): got = math.nan
+                                else: got = math.copysign(math.inf, math.copysign(1, l) * math.copysign(1, r))
+                            elif isinf(r): got = 0 if (l > 0) == (r > 0) else -1
+                            else: got = l // r
 
                         obj.setchild(who, got)
                         obj.update()
@@ -2591,8 +3025,20 @@ def execute (nodes, env, exitonerror=True):
                         left = evaluate(node.left, env)
 
                         got = None
-                        if type(left) == table:
-                            pass
+                        l, r = left, right #ilovereusingcode
+                        if (type(left) == table and "__pow" in l.metatable and l.metatable["__pow"] != None) or (type(r) == table and "__pow" in r.metatable and r.metatable["__pow"] != None):
+                            if type(l) == table and "__pow" in l.metatable and l.metatable["__pow"] != None:
+                                if type(l.metatable["__pow"]) == function:
+                                    pass
+                                elif callable(l.metatable["__pow"]):
+                                    return l.metatable["__pow"](l, r)
+                                else: luauberror("metamethod __pow can only be a function")
+                            elif type(r) == table and "__pow" in r.metatable and r.metatable["__pow"] != None:
+                                if type(r.metatable["__pow"]) == function:
+                                    pass
+                                elif callable(r.metatable["__pow"]):
+                                    return r.metatable["__pow"](l, r)
+                                else: luauberror("metamethod __pow can only be a function")
                         else:
                             if isnan(left) or isnan(right):
                                 if right == 0 or left == 1: got = 1
@@ -2622,8 +3068,20 @@ def execute (nodes, env, exitonerror=True):
                         obj = evaluate(node.left.object, env)
                         val = obj.getchild(who)
 
-                        if type(val) == table:
-                            pass
+                        left, l, r = val, val, right
+                        if (type(left) == table and "__pow" in l.metatable and l.metatable["__pow"] != None) or (type(r) == table and "__pow" in r.metatable and r.metatable["__pow"] != None):
+                            if type(l) == table and "__pow" in l.metatable and l.metatable["__pow"] != None:
+                                if type(l.metatable["__pow"]) == function:
+                                    pass
+                                elif callable(l.metatable["__pow"]):
+                                    return l.metatable["__pow"](l, r)
+                                else: luauberror("metamethod __pow can only be a function")
+                            elif type(r) == table and "__pow" in r.metatable and r.metatable["__pow"] != None:
+                                if type(r.metatable["__pow"]) == function:
+                                    pass
+                                elif callable(r.metatable["__pow"]):
+                                    return r.metatable["__pow"](l, r)
+                                else: luauberror("metamethod __pow can only be a function")
                         else:
                             if isnan(val) or isnan(right):
                                 if right == 0 or val == 1: got = 1
@@ -2653,8 +3111,20 @@ def execute (nodes, env, exitonerror=True):
                         left = evaluate(node.left, env)
 
                         got = None
-                        if type(left) == table:
-                            pass
+                        l, r = left, right
+                        if (type(left) == table and "__mod" in l.metatable and l.metatable["__mod"] != None) or (type(r) == table and "__mod" in r.metatable and r.metatable["__mod"] != None):
+                            if type(l) == table and "__mod" in l.metatable and l.metatable["__mod"] != None:
+                                if type(l.metatable["__mod"]) == function:
+                                    pass
+                                elif callable(l.metatable["__mod"]):
+                                    return l.metatable["__mod"](l, r)
+                                else: luauberror("metamethod __mod can only be a function")
+                            elif type(r) == table and "__mod" in r.metatable and r.metatable["__mod"] != None:
+                                if type(r.metatable["__mod"]) == function:
+                                    pass
+                                elif callable(r.metatable["__mod"]):
+                                    return r.metatable["__mod"](l, r)
+                                else: luauberror("metamethod __mod can only be a function")
                         else:
                             if isnan(left) or isnan(right): got = math.nan
                             elif right == 0:
@@ -2677,8 +3147,20 @@ def execute (nodes, env, exitonerror=True):
                         val = obj.getchild(who)
 
                         got = None
-                        if type(val) == table:
-                            pass
+                        left, l, r = val, val, right
+                        if (type(left) == table and "__mod" in l.metatable and l.metatable["__mod"] != None) or (type(r) == table and "__mod" in r.metatable and r.metatable["__mod"] != None):
+                            if type(l) == table and "__mod" in l.metatable and l.metatable["__mod"] != None:
+                                if type(l.metatable["__mod"]) == function:
+                                    pass
+                                elif callable(l.metatable["__mod"]):
+                                    return l.metatable["__mod"](l, r)
+                                else: luauberror("metamethod __mod can only be a function")
+                            elif type(r) == table and "__mod" in r.metatable and r.metatable["__mod"] != None:
+                                if type(r.metatable["__mod"]) == function:
+                                    pass
+                                elif callable(r.metatable["__mod"]):
+                                    return r.metatable["__mod"](l, r)
+                                else: luauberror("metamethod __mod can only be a function")
                         else:
                             if isnan(val) or isnan(right): got = math.nan
                             elif right == 0:
@@ -2695,6 +3177,7 @@ def execute (nodes, env, exitonerror=True):
 
                         obj.setchild(who, got)
                         obj.update()
+
             if isinstance(node, ASTfunctioncall):
                 funct = evaluate(node.function, env)
                 args = [evaluate(arg, env) for arg in node.args]
@@ -2732,9 +3215,6 @@ def execute (nodes, env, exitonerror=True):
                     except CONTINUEsignal:
                         continue
 
-    except RUNTIMEEXCEPTION as e:
-        print(*e.args)
-        sys.exit(1)
     except KeyboardInterrupt:
         print(f"\033[1;31mFATAL:\033[0m interrupted by SIGINT\n\033[90m{script}\033[0m")
         sys.exit(130)
@@ -2778,4 +3258,14 @@ globalenv.setvar("setmetatable", gvars["setmetatable"])
 globalenv.setvar("_VERSION", version)
 
 
-execute(nodes, globalenv)
+
+try:
+    execute(nodes, globalenv)
+except SystemExit: raise
+except RUNTIMEEXCEPTION as e:
+    print(*e.args)
+    sys.exit(1)
+except (Exception, BaseException) as e:
+    if verbose: traceback.print_exc()
+    else: print(f"\033[1;31mFATAL:\033[0m unexpected error\n\"{e} (\033[31m{type(e).__name__}\033[0m)\"\n\033[90m{script}\033[0m")
+    sys.exit(1)
